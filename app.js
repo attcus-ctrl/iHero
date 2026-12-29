@@ -13,6 +13,8 @@ let controls=store.get('controls','A');
 /* tap: hit every note. slide: hit once, then hold for repeats. hold: anything you're holding hits */
 const MODES={tap:'Regular',slide:'Hit + hold',hold:'Hold'};
 let mode=store.get('mode','slide'); if(!MODES[mode]) mode='slide';
+/* landscape: colour buttons on both sides. portrait: tap the circles at the bottom of the highway */
+let layout=store.get('layout','landscape')==='portrait'?'portrait':'landscape';
 const padsFor=side=>controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
 
 /* ---------- storage ---------- */
@@ -220,6 +222,18 @@ function renderModes(){
     $('modes').append(b);
   }
 }
+function renderLayout(){
+  $('layouts').textContent='';
+  for (const [k,label] of [['landscape','Landscape'],['portrait','Portrait']]){
+    const b=document.createElement('button');
+    b.textContent=label; b.className=k===layout?'sel':'';
+    b.onclick=()=>{layout=k;store.set('layout',k);renderLayout()};
+    $('layouts').append(b);
+  }
+  document.body.classList.toggle('portrait',layout==='portrait');
+  $('rotateText').textContent=layout==='portrait'?'Turn your iPhone upright ↻':'Turn your iPhone sideways ↻';
+  $('ctlRow').style.display=layout==='portrait'?'none':''; /* A B C only apply to the side buttons */
+}
 function renderDiffs(){
   $('diffs').textContent='';
   for (const d of DIFFS){
@@ -235,7 +249,7 @@ $('offset').value=store.get('offset','0');
 $('offsetVal').textContent=$('offset').value+' ms';
 $('offset').oninput=e=>{store.set('offset',e.target.value);$('offsetVal').textContent=e.target.value+' ms'};
 
-function show(...ids){ for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on',ids.includes(s.id)); }
+function show(...ids){ document.body.classList.toggle('playing',ids.includes('game')); for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on',ids.includes(s.id)); }
 
 /* ---------- audio ---------- */
 let ctx, G=null, loadToken=0;
@@ -358,7 +372,7 @@ async function start(song){
       fx:[],zap:9,head:0,score:0,streak:0,best:0,hit:0,meter:0,spOn:false,sustains:[],flash:[0,0,0,0,0],
       base:notes.reduce((a,n)=>a+50*n.lanes.length,0),held:[0,0,0,0,0],tapAt:[-9,-9,-9,-9,-9],chain:null,autoAt:[-9,-9,-9,-9,-9],paused:false};
     if (video) setVideo(video);
-    spBtn.style.display='none'; buildPads(); show('game'); resize();
+    buildPads(); show('game'); resize();
     playFrom(-2);
     navigator.wakeLock?.request('screen').then(w=>wake=w).catch(()=>{});
     requestAnimationFrame(frame);
@@ -409,6 +423,7 @@ function buildPads(){
   touches.clear();
   for (const side of ['L','R']){
     const el=$('pad'+side); el.textContent='';
+    if (layout==='portrait') continue;
     for (const lane of padsFor(side)){
       const p=document.createElement('div'); p.className='pad'; p.dataset.lane=lane; p.style.setProperty('--c',COLORS[lane]);
       el.append(p);
@@ -419,6 +434,15 @@ function buildPads(){
    Buttons already held get extra room so a wobbling thumb doesn't drop them. */
 function lanesAt(x,y,prev){
   const found=[];
+  if (layout==='portrait'){ /* the circles; a thumb between two presses both */
+    if (!G||y<V.hitY-90) return found;
+    const w=V.half*0.4;
+    for (let lane=0;lane<LAYOUT[diff].length;lane++){
+      const held=prev?.some(h=>h.p===lane);
+      if (Math.abs(x-laneX(lane,0))<=w*(held?0.75:0.62)) found.push({p:lane,lane});
+    }
+    return found;
+  }
   for (const p of document.querySelectorAll('.pad')){
     const r=p.getBoundingClientRect(), lane=+p.dataset.lane, side=p.parentElement.id;
     if (x<r.left-24||x>r.right+24) continue;
@@ -441,9 +465,9 @@ function paintPads(){
 }
 const game=$('game');
 for (const type of ['touchstart','touchmove']) game.addEventListener(type,e=>{
-  if (e.target.id==='pauseBtn'||e.target.id==='spBtn') return;
+  if (e.target.id==='pauseBtn') return;
   e.preventDefault();
-  for (const t of e.changedTouches) move(t.identifier,t.clientX,t.clientY,e.type==='touchstart');
+  for (const t of e.changedTouches) if (e.type!=='touchstart'||!tapBar(t.clientX,t.clientY)) move(t.identifier,t.clientX,t.clientY,e.type==='touchstart');
 },{passive:false});
 for (const type of ['touchend','touchcancel']) game.addEventListener(type,e=>{
   for (const t of e.changedTouches){
@@ -452,11 +476,15 @@ for (const type of ['touchend','touchcancel']) game.addEventListener(type,e=>{
   }
   paintPads();
 });
-/* star power: the round button appears when the bar is full */
-const spBtn=$('spBtn');
-function activate(){ if(G&&!G.paused&&G.meter>=0.999){ G.spOn=true; G.zap=0; spBtn.style.display='none'; } }
-spBtn.addEventListener('touchstart',e=>{ e.preventDefault(); e.stopPropagation(); activate(); },{passive:false});
-spBtn.addEventListener('click',activate);
+/* star power: tap the bar once it is full */
+const ready=()=>!!G&&!G.spOn&&G.meter>=0.999;
+function activate(){ if(ready()&&!G.paused){ G.spOn=true; G.zap=0; } }
+function tapBar(x,y){
+  const b=V.bar;
+  if (!b||!ready()||x<b.x0-24||x>b.x1+24||y<b.y0-20||y>b.y1+20) return false;
+  activate(); return true;
+}
+game.addEventListener('mousedown',e=>tapBar(e.clientX,e.clientY));
 const KEYS={a:0,s:1,d:2,f:3,g:4};
 addEventListener('keydown',e=>{ if(e.repeat||!G) return; if(e.key in KEYS) press(KEYS[e.key]); if(e.key===' ') activate(); });
 addEventListener('keyup',e=>{ if(e.key in KEYS) release(KEYS[e.key]); });
@@ -475,11 +503,11 @@ $('resume').onclick=async()=>{
   playFrom(G.pos); requestAnimationFrame(frame);
 };
 const quit=()=>{ loadToken++; stopAudio(); clearVideo(); G=null; wake?.release(); show('menu'); renderList(); };
-$('quit').onclick=quit; $('back').onclick=quit;
+$('quit').onclick=quit; $('back').onclick=quit; $('rotateQuit').onclick=quit;
 $('restart').onclick=$('again').onclick=()=>start(G.song);
 const stars=()=>{const r=G.score/G.base; return [0.1,0.5,1.2,2,2.8].filter(x=>r>=x).length};
 function finish(){
-  G.paused=true; stopAudio(); vid.pause(); spBtn.style.display='none';
+  G.paused=true; stopAudio(); vid.pause();
   $('resText').innerHTML=`<div class="big">${'★'.repeat(stars())}${'☆'.repeat(5-stars())}</div>
     <div class="big">${Math.round(G.score)}</div>
     <div>${G.hit} / ${G.notes.length} notes (${Math.round(100*G.hit/G.notes.length)}%) · best streak ${G.best}</div>`;
@@ -492,10 +520,11 @@ let W=0,H=0,V={},backdrop,last=0;
 function resize(){
   const dpr=Math.min(devicePixelRatio||1,2);
   W=innerWidth; H=innerHeight; cv.width=W*dpr; cv.height=H*dpr; c.setTransform(dpr,0,0,dpr,0,0);
-  const inner=G?$('padL').getBoundingClientRect().right:W*0.15;
-  const right=G?$('padR').getBoundingClientRect().left:W*0.85;
-  const cx=W/2, hitY=H*0.86, top=H*0.04;
-  const half=Math.min((right-inner)*0.36,H*0.66);
+  const tall=layout==='portrait';
+  const inner=tall?0:G?$('padL').getBoundingClientRect().right:W*0.15;
+  const right=tall?W:G?$('padR').getBoundingClientRect().left:W*0.85;
+  const cx=W/2, hitY=H*(tall?0.84:0.86), top=H*0.04;
+  const half=tall?Math.min(W*0.42,H*0.3):Math.min((right-inner)*0.36,H*0.66);
   V={cx,hitY,half,horizon:(top-0.25*hitY)/0.75,left:inner,right};
   backdrop=makeBackdrop(dpr);
 }
@@ -503,18 +532,29 @@ addEventListener('resize',()=>{ if(G) resize(); });
 function makeBackdrop(dpr){
   const b=document.createElement('canvas'); b.width=W*dpr; b.height=H*dpr;
   const g=b.getContext('2d'); g.scale(dpr,dpr);
-  const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#0a0830'); sky.addColorStop(.55,'#1420a8'); sky.addColorStop(1,'#06041c');
+  const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#2a0d08'); sky.addColorStop(.55,'#8a2a14'); sky.addColorStop(1,'#120705');
   g.fillStyle=sky; g.fillRect(0,0,W,H);
   if (G?.video){ g.clearRect(0,0,W,H); g.fillStyle='#0005'; g.fillRect(0,0,W,H); return b; }
   if (G?.bg){ const s=Math.max(W/G.bg.width,H/G.bg.height); g.globalAlpha=.45; g.drawImage(G.bg,(W-G.bg.width*s)/2,(H-G.bg.height*s)/2,G.bg.width*s,G.bg.height*s); g.globalAlpha=1; return b; }
-  for (let i=0;i<6;i++){
-    const x=W*(0.08+i*0.17), beam=g.createLinearGradient(x,0,x,H*.7);
-    beam.addColorStop(0,i%2?'#e044ffaa':'#35b4ffaa'); beam.addColorStop(1,'#0000');
-    g.fillStyle=beam; g.beginPath(); g.moveTo(x-4,0); g.lineTo(x+4,0); g.lineTo(x+(i<3?90:-30),H*.7); g.lineTo(x+(i<3?30:-90),H*.7); g.fill();
+  /* brick wall, a lighting truss and warm lamps */
+  g.strokeStyle='#0004'; g.lineWidth=2;
+  for (let y=0,r=0;y<H*.7;y+=18,r++){
+    g.beginPath(); g.moveTo(0,y); g.lineTo(W,y);
+    for (let x=(r%2)*22;x<W;x+=44){ g.moveTo(x,y); g.lineTo(x,y+18); }
+    g.stroke();
   }
+  for (let i=0;i<6;i++){
+    const x=W*(0.08+i*0.17), beam=g.createLinearGradient(x,20,x,H*.7);
+    beam.addColorStop(0,i%2?'#ffb00099':'#fff1c488'); beam.addColorStop(1,'#0000');
+    g.fillStyle=beam; g.beginPath(); g.moveTo(x-6,22); g.lineTo(x+6,22); g.lineTo(x+(i<3?90:-30),H*.7); g.lineTo(x+(i<3?30:-90),H*.7); g.fill();
+    g.fillStyle='#0c0b0b'; g.fillRect(x-9,8,18,18); g.fillStyle='#ffe9a0'; g.fillRect(x-6,24,12,3);
+  }
+  g.strokeStyle='#777c82'; g.lineWidth=2; g.beginPath(); g.moveTo(0,2); g.lineTo(W,2); g.moveTo(0,14); g.lineTo(W,14);
+  for (let x=0;x<W;x+=24){ g.moveTo(x,2); g.lineTo(x+12,14); g.lineTo(x+24,2); }
+  g.stroke();
   let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
   for (let row=0;row<4;row++){
-    g.fillStyle=['#1b1470','#130e52','#0c0938','#060420'][row];
+    g.fillStyle=['#451510','#2e0e0b','#1c0907','#0b0403'][row];
     for (let x=-20;x<W+20;x+=26){
       const y=H*(0.55+row*0.12)+rnd()*22, r=11+rnd()*6+row;
       g.beginPath(); g.arc(x+rnd()*12,y,r,0,7); g.fill(); g.fillRect(x-r,y+r*.6,r*2.4,H);
@@ -620,8 +660,34 @@ function drawLightning(dt){
   }
   c.restore();
 }
-function panel(x,y,w,h){ c.fillStyle='#05050fe0'; c.strokeStyle='#aab'; c.lineWidth=1.5; c.beginPath(); c.roundRect(x,y,w,h,10); c.fill(); c.stroke(); }
-function text(s,x,y,size,color,align='center'){ c.font=`800 ${size}px -apple-system,system-ui,sans-serif`; c.textAlign=align; c.fillStyle=color; c.fillText(s,x,y); }
+/* road-case plate: black face, aluminium edge, a rivet in each corner */
+function panel(x,y,w,h){
+  c.fillStyle='#17120fee'; c.strokeStyle='#b9bec4'; c.lineWidth=3; c.beginPath(); c.roundRect(x,y,w,h,4); c.fill(); c.stroke();
+  c.fillStyle='#dfe3e8';
+  for (const [rx,ry] of [[x+5,y+5],[x+w-5,y+5],[x+5,y+h-5],[x+w-5,y+h-5]]){ c.beginPath(); c.arc(rx,ry,1.8,0,7); c.fill(); }
+}
+function text(s,x,y,size,color,align='center'){ c.font=`800 ${size}px "Avenir Next Condensed",Impact,sans-serif`; c.textAlign=align; c.fillStyle=color; c.fillText(s,x,y); }
+
+/* power bar: fixed to the highway's right rail, in the same perspective */
+function drawPowerBar(tall){
+  const z0=tall?0.14:0.06, z1=tall?0.45:0.38, u0=tall?1.015:1.02, u1=tall?1.075:1.085, len=z1-z0;
+  const full=ready();
+  quad(u0,u1,z0,z1); c.fillStyle='#05050fee'; c.fill(); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
+  if (G.meter>0){ quad(u0+0.01,u1-0.01,z0,z0+len*G.meter); c.fillStyle=G.spOn?'#8ff':full?'#3df':'#1668d0'; c.fill(); }
+  for (const q of [0.25,0.5,0.75]){ const z=z0+len*q; c.beginPath(); c.moveTo(xAt(u0,z),yAt(z)); c.lineTo(xAt(u1,z),yAt(z)); c.stroke(); }
+  V.bar={x0:xAt(u0,z1),x1:xAt(u1,z0),y0:yAt(z1),y1:yAt(z0)};
+  if (!full) return;
+  /* lightning while full: flickering bolts up both sides and sparks jumping off */
+  const mid=(u0+u1)/2;
+  c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=18;
+  quad(u0,u1,z0,z1); c.strokeStyle='#bff4ff'; c.lineWidth=2+Math.random()*2; c.stroke();
+  for (const u of [u0,mid,u1]) bolt(xAt(u,z0),yAt(z0),xAt(u,z1),yAt(z1),14,1.4);
+  for (let i=0;i<3;i++){
+    const z=z0+Math.random()*len, x=xAt(mid,z), y=yAt(z), dx=(Math.random()<.5?-1:1)*(12+Math.random()*18);
+    bolt(x,y,x+dx,y+(Math.random()-.5)*30,10,1);
+  }
+  c.restore();
+}
 
 function frame(ts){
   if (!G||G.paused) return;
@@ -645,7 +711,11 @@ function frame(ts){
   syncVideo(t);
   c.clearRect(0,0,W,H); c.drawImage(backdrop,0,0,W,H);
   if (G.highway) drawHighway(G.highway,t,look);
-  else { quad(0,1,-0.2,1); c.fillStyle='#08080f'; c.fill(); }
+  else { /* dark wood fretboard */
+    const wood=c.createLinearGradient(V.cx-V.half,0,V.cx+V.half,0);
+    for (let i=0;i<=8;i++) wood.addColorStop(i/8,i%2?'#24140d':'#160c08');
+    quad(0,1,-0.2,1); c.fillStyle=wood; c.fill();
+  }
   for (let l=active;l<5;l++){ quad(l/5,(l+1)/5,-0.2,1); c.fillStyle='#0006'; c.fill(); }
   c.strokeStyle='#667'; c.lineWidth=1;
   const fret=0.25;
@@ -698,33 +768,24 @@ function frame(ts){
   drawHits(dt);
   if (G.spOn) drawLightning(dt);
   /* HUD */
-  const pw=Math.max(120,Math.min(210,(V.cx-V.half*0.5)-V.left-10));
+  const tall=layout==='portrait';
+  const pw=tall?Math.min(120,W/2-40):Math.max(120,Math.min(210,(V.cx-V.half*0.5)-V.left-10));
+  c.save(); c.translate(0,tall?$('pauseBtn').offsetTop+30:0); /* clear the notch */
   panel(V.left+6,8,pw,62);
   text('SCORE',V.left+16,22,10,'#fff','left');
   text(Math.round(G.score),V.left+16,44,21,'#fff','left');
-  text('x'+mult(),V.left+pw-4,44,24,'#f43cff','right');
+  text('x'+mult(),V.left+pw-4,44,24,'#ffb000','right');
   text('★'.repeat(stars())+'☆'.repeat(5-stars()),V.left+6+pw/2,64,17,'#ffd91f');
   panel(V.right-pw-6,8,pw,56);
   text('NOTE STREAK',V.right-6-pw/2,24,11,'#fff');
   text(G.streak,V.right-6-pw/2,54,28,'#ffd91f');
-  /* power bar: fixed to the highway's right rail, in the same perspective */
-  const TOP=0.55, u0=1.02, u1=1.1;
-  quad(u0,u1,0,TOP); c.fillStyle='#05050fee'; c.fill(); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
-  if (G.meter>0){ quad(u0+0.012,u1-0.012,0,TOP*G.meter); c.fillStyle=G.spOn?'#8ff':G.meter>=0.999?'#3df':'#1668d0'; c.fill(); }
-  for (const q of [0.25,0.5,0.75]){ c.beginPath(); c.moveTo(xAt(u0,TOP*q),yAt(TOP*q)); c.lineTo(xAt(u1,TOP*q),yAt(TOP*q)); c.stroke(); }
-  const ready=G.meter>=0.999&&!G.spOn;
-  spBtn.style.display=ready?'block':'none';
-  if (ready){
-    const z=0.12, size=Math.min(62,H*0.17);
-    spBtn.style.width=spBtn.style.height=size+'px';
-    spBtn.style.left=Math.min(V.right-size-6,xAt(u1,z)+8)+'px';
-    spBtn.style.top=(yAt(z)-size/2)+'px';
-  }
+  c.restore();
+  drawPowerBar(tall);
   if (t<0) text(G.song.name,V.cx,H*0.4,22,'#fff');
 
   if (t>G.length+0.3 || (G.head>=G.notes.length && !G.sustains.length && t>G.notes.at(-1).t+3 && t>G.length-1)) return finish();
   requestAnimationFrame(frame);
 }
 
-renderModes(); renderDiffs(); renderControls(); renderList();
+renderLayout(); renderModes(); renderDiffs(); renderControls(); renderList();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});

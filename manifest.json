@@ -1,2 +1,2 @@
-{"name":"iHero","short_name":"iHero","start_url":"./","display":"fullscreen","orientation":"landscape","background_color":"#05041a","theme_color":"#05041a",
+{"name":"iHero","short_name":"iHero","start_url":"./","display":"fullscreen","orientation":"any","background_color":"#05041a","theme_color":"#05041a",
 "icons":[{"src":"icon-180.png","sizes":"180x180","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]}
