@@ -294,14 +294,14 @@ function syncVideo(t){
 
 /* ---------- game ---------- */
 const WINDOW=0.14;
-/* sliding: keep holding a colour and fast repeats of it hit by themselves */
-const REPEAT=0.35; /* longest gap in seconds between notes that still counts as a repeat */
+/* holding: keep the same button(s) down and repeats of that note or chord hit by themselves */
 function slideRepeats(t){
   for (let i=Math.max(1,G.head);i<G.notes.length&&G.notes[i].t<=t;i++){
-    const n=G.notes[i], p=G.notes[i-1], l=n.lanes[0];
-    if (n.state||G.chain!==p||n.lanes.length!==1||p.lanes.length!==1||l===7) continue;
-    if (p.lanes[0]!==l||n.t-p.t>REPEAT||!G.held[l]) continue;
-    G.autoAt[l]=t; complete(n,t);
+    const n=G.notes[i], p=G.notes[i-1];
+    if (n.state||G.chain!==p||n.lanes[0]===7||String(n.lanes)!==String(p.lanes)) continue;
+    if (!n.lanes.every(l=>G.held[l]>0)) continue;
+    for (const l of n.lanes) G.autoAt[l]=t;
+    complete(n,t);
   }
 }
 let wake;
@@ -349,27 +349,7 @@ async function start(song){
   }catch(e){ alert(e.message||e); show('menu'); }
 }
 const mult=()=>Math.min(4,1+Math.floor(G.streak/10))*(G.spOn?2:1);
-/* miss sound: a choked, out-of-tune string clank, made in code */
-let clank=null, lastClank=0;
-function makeClank(){
-  const sr=ctx.sampleRate, b=ctx.createBuffer(1,Math.floor(sr*0.22),sr), a=b.getChannelData(0);
-  let low=0;
-  for (let i=0;i<a.length;i++){
-    const t=i/sr, f=1-t*0.7; /* pitch sags */
-    let v=0; for (const hz of [98,104,147,211]) v+=Math.sign(Math.sin(2*Math.PI*hz*f*t));
-    low+=(Math.random()*2-1-low)*0.35;
-    a[i]=(v*0.11*Math.exp(-14*t)+low*0.9*Math.exp(-45*t))*Math.min(1,i/60);
-  }
-  return b;
-}
-function missSound(){
-  if (ctx.currentTime-lastClank<0.09) return;
-  lastClank=ctx.currentTime;
-  const src=ctx.createBufferSource(), g=ctx.createGain();
-  src.buffer=clank||=makeClank(); src.playbackRate.value=0.9+Math.random()*0.25; g.gain.value=0.7;
-  src.connect(g).connect(ctx.destination); src.start();
-}
-function breakStreak(){ G.streak=0; guitarVol(0); missSound(); }
+function breakStreak(){ G.streak=0; guitarVol(0); }
 function complete(n,t){
   n.state=1; G.chain=n; G.streak++; G.hit++; G.best=Math.max(G.best,G.streak);
   G.score+=50*n.lanes.length*mult(); guitarVol(1);
