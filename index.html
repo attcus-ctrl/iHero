@@ -13,8 +13,8 @@
 *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#05041a;color:#fff;font:600 15px -apple-system,system-ui,sans-serif}
 .screen{position:fixed;inset:0;display:none}.screen.on{display:flex}
-#menu,#settings,#controller,#looks,#results,#pause,#loading{flex-direction:column;gap:10px;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-#results,#pause,#loading{align-items:center;justify-content:center;text-align:center;background:#05041aee;z-index:5}
+#menu,#settings,#controller,#looks,#find,#results,#pause,#changed,#loading{flex-direction:column;gap:10px;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#results,#pause,#changed,#loading{align-items:center;justify-content:center;text-align:center;background:#05041aee;z-index:5}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 button,.btn{font:inherit;color:#fff;background:#1c1a4a;border:1px solid #4a47a8;border-radius:10px;padding:9px 14px}
 button.sel{background:#c21fd1;border-color:#ff7bff}
@@ -52,10 +52,10 @@ button,.btn{font:800 16px var(--head);color:#fff;background:#0b0b0d;border:2px s
 button.sel{background:#1c1800;border-color:#ffd90a;color:#ffd90a;box-shadow:0 0 10px #ffd90a88,inset 0 0 10px #ffd90a33}
 b{font:800 18px var(--head);color:#9aa0ad}
 .stripe{height:4px;flex-shrink:0;background:linear-gradient(90deg,#17e81e 0 20%,#ff1a24 0 40%,#ffd90a 0 60%,#1289ff 0 80%,#ff8a0a 0);box-shadow:0 0 12px #fff5}
-#diffs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-#diffs button{padding:7px 2px}
-#diffs i{display:flex;justify-content:center;gap:3px;margin-top:3px}
-#diffs u{width:7px;height:7px;border-radius:50%}
+#diffs,#pauseDiffs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#diffs button,#pauseDiffs button{padding:7px 2px}
+#diffs i,#pauseDiffs i{display:flex;justify-content:center;gap:3px;margin-top:3px}
+#diffs u,#pauseDiffs u{width:7px;height:7px;border-radius:50%}
 .song{gap:12px;margin-bottom:6px;border:1px solid #26272d;border-radius:8px;background:#08080a}
 .song .info div{font:800 19px var(--head)}
 .song small{color:#888c96}
@@ -63,7 +63,7 @@ b{font:800 18px var(--head);color:#9aa0ad}
 .song button{border-color:#17e81e;color:#17e81e;box-shadow:0 0 8px #17e81e66}
 select{background:#0b0b0d;border:2px solid #5c606a}
 input[type=range]{accent-color:#ffd90a}
-#pause,#results,#loading{background:#000e;font-family:var(--head)}
+#pause,#results,#changed,#loading{background:#000e;font-family:var(--head)}
 .big{font:italic 900 46px var(--head);color:#ffd90a;text-shadow:0 0 14px #ff8a0a}
 #padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:3px;height:calc(clamp(96px,12.5vh,110px) + 2px);padding:0 4px 8px;background:#000}
 body.portrait #padB{display:flex}
@@ -87,11 +87,16 @@ body.noglow .pad.down{filter:none;opacity:1}
 .gpfocus{outline:3px solid #19a8ff!important;outline-offset:2px;box-shadow:0 0 16px #19a8ff,inset 0 0 8px #19a8ff66!important}
 #toast{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:7px 14px;border-radius:20px;background:#0b0b0df0;border:1px solid #19a8ff;font-size:13px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
 #toast.on{opacity:1}
+#pauseDiffs{width:min(100%,380px)}
+#find{overflow-y:auto;touch-action:pan-y}#find>*{flex-shrink:0}
+#find summary{font:900 22px var(--head);padding:8px 0}#find details button{display:block;width:100%;margin-bottom:6px;text-align:left}
+input[type=search]{-webkit-user-select:text;user-select:text;font:16px system-ui;padding:9px;border-radius:8px;border:2px solid #5c606a;background:#0b0b0d;color:#fff}
+a.btn{text-decoration:none}
 </style>
 </head>
 <body>
 <div id="menu" class="screen on">
-  <div class="row"><h1>iHero <span class="hint">Build v0.19</span></h1>
+  <div class="row"><h1>iHero <span class="hint">Build v0.20</span></h1>
     <button id="openSettings">⚙ Settings</button>
   </div>
   <div class="stripe"></div>
@@ -110,10 +115,12 @@ body.noglow .pad.down{filter:none;opacity:1}
   <div class="row" id="ctlRow"><b>Controls</b><button id="ctlA">Layout A</button><button id="ctlB">Layout B</button><button id="ctlC">Layout C</button><button id="ctlD">Layout D</button></div>
   <div id="preview" hidden><div class="row" id="previewDiffs"></div><div id="previewGrid"></div><div class="hint" id="previewNote"></div></div>
   <div class="row"><b>Audio offset</b><input id="offset" type="range" min="-250" max="250" step="5"> <span id="offsetVal"></span></div>
-  <div class="row"><b>Controller</b><button id="openController">Map PS5 controller</button></div>
+  <div class="row"><b>Controller</b><button id="openController">Customize Controller Layout</button></div>
   <div class="row"><b>Looks</b><button id="openLooks">Highway &amp; background</button></div>
   <div class="row"><b>FPS counter</b><button id="fpsShow">Off</button></div>
   <div class="row"><b>Effects</b><div class="row" id="effects"></div></div>
+  <div class="row"><b>Power bar</b><button id="liveBar"></button><span class="hint">On: fills with each star note</span></div>
+  <div class="row"><b>Find Songs</b><button id="openFind">Browse setlists</button></div>
   <div class="row"><b>Songs</b>
     <label class="btn">Import folder<input id="inFolder" type="file" webkitdirectory multiple></label>
     <label class="btn">Import .zip / .sng<input id="inFiles" type="file" multiple></label>
@@ -138,18 +145,24 @@ body.noglow .pad.down{filter:none;opacity:1}
   <label class="row"><input id="songFirst" type="checkbox"> Use the song's own background or video when it has one</label>
 </div>
 <div id="controller" class="screen">
-  <div class="row"><h1>Controller</h1><button id="resetMap">Reset</button><button id="closeController">Done</button></div>
+  <div class="row"><h1>Customize Controller Layout</h1><button id="resetMap">Reset</button><button id="closeController">Done</button></div>
   <div class="hint" id="padStatus"></div>
   <div class="hint">Tap an action, then press the button you want for it. Start (Options) can be used too.<br>Menus: D-pad or left stick to move, ✕ select, ○ back, right stick scroll, L1/R1 difficulty, □ sort, △ settings.</div>
   <div id="mapList"></div>
 </div>
 <div id="loading" class="screen"><div id="loadText">Loading…</div></div>
-<div id="pause" class="screen"><div class="big">Paused</div><div class="row speedRow"><b>Speed</b><input class="speed" type="range" min="0.7" max="2.2" step="0.1" aria-label="Note speed"><span class="speedVal"></span><button class="speedReset">Reset</button></div><div class="row"><button id="resume">Resume</button><button id="restart">Restart</button><button id="quit">Quit</button></div></div>
+<div id="pause" class="screen"><div class="big">Paused</div><div class="row speedRow"><b>Speed</b><input class="speed" type="range" min="0.7" max="2.2" step="0.1" aria-label="Note speed"><span class="speedVal"></span><button class="speedReset">Reset</button></div><div id="pauseDiffs"></div><div class="row"><button id="pauseSettings">⚙ Settings</button></div><div class="row"><button id="resume">Resume</button><button id="restart">Restart</button><button id="quit">Quit</button></div></div>
+<div id="changed" class="screen"><div class="big">Settings changed</div><div class="hint">Difficulty, highway and background only change if you start over.</div><div class="row"><button id="chRestart">Start over</button><button id="chResume">Resume</button></div></div>
+<div id="find" class="screen">
+  <div class="row"><h1>Find Songs</h1><button id="closeFind">Back</button></div>
+  <div id="findBody"></div>
+</div>
 <div id="results" class="screen"><div id="resText"></div><div class="row"><button id="again">Play again</button><button id="back">Songs</button></div></div>
 <div id="rotate"><div id="rotateText"></div><button id="rotateQuit">Back to songs</button></div>
 <div id="safe"></div>
 <div id="toast" role="status"></div>
 <script src="parse.js"></script>
+<script src="setlists.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

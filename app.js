@@ -189,7 +189,11 @@ $('songFirst').onchange=e=>store.set('songFirst',e.target.checked?'1':'0');
 $('openLooks').onclick=()=>{renderLooks();show('looks')};
 $('closeLooks').onclick=()=>show('settings');
 $('openSettings').onclick=()=>{previewDiff=null;$('preview').hidden=true;show('settings')};
-$('closeSettings').onclick=()=>show('menu');
+$('closeSettings').onclick=()=>{
+  if (!G||!G.paused) return show('menu');
+  show('game','pause'); if (snap()!==before) show('game','changed');
+};
+$('pauseSettings').onclick=()=>$('openSettings').click();
 async function getAsset(key){
   const id=store.get(key,'');
   return id?tx(['assets'],'readonly',t=>t.objectStore('assets').get(id)).catch(()=>null):null;
@@ -303,7 +307,8 @@ function renderStyle(){
   document.body.classList.toggle('slant',pstyle==='B'&&!padless);
 }
 function renderDiffs(){
-  $('diffs').textContent='';
+  for (const box of ['diffs','pauseDiffs']){
+  $(box).textContent='';
   for (const d of DIFFS){
     const b=document.createElement('button');
     b.textContent=d[0].toUpperCase()+d.slice(1);
@@ -312,7 +317,8 @@ function renderDiffs(){
     b.append(dots);
     b.className=d===diff?'sel':'';
     b.onclick=()=>{diff=d;store.set('diff',d);renderDiffs();renderList()};
-    $('diffs').append(b);
+    $(box).append(b);
+  }
   }
 }
 const SPEED_DEFAULT=1.2;
@@ -503,7 +509,7 @@ async function start(song){
     const length=Math.max(...Object.values(mix).filter(Boolean).map(b=>b.duration));
     const phrases={};
     for (const n of notes) if(n.sp>=0) phrases[n.sp]=(phrases[n.sp]||0)+1;
-    G={song,mix,bg,video:!!video,loop,highway,length,phrases,notes:notes.map(n=>({...n,state:0,got:new Set()})),
+    G={diff,song,mix,bg,video:!!video,loop,highway,length,phrases,totals:{...phrases},notes:notes.map(n=>({...n,state:0,got:new Set()})),
       fx:[],zap:9,head:0,score:0,streak:0,best:0,hit:0,meter:0,spOn:false,sustains:[],flash:[0,0,0,0,0],
       base:notes.reduce((a,n)=>a+50*n.lanes.length,0),held:[0,0,0,0,0],tapAt:[-9,-9,-9,-9,-9],chain:null,autoAt:[-9,-9,-9,-9,-9],paused:false};
     await ensureAudio();
@@ -526,7 +532,11 @@ function complete(n,t){
     G.fx.push({lane:i,age:0,sparks:Array.from({length:12},()=>({vx:(Math.random()-.5)*3.2,vy:1.5+Math.random()*3}))});
   }
   if (n.end) G.sustains.push(n);
-  if (n.sp>=0 && G.phrases[n.sp]>0 && --G.phrases[n.sp]===0) G.meter=Math.min(1,G.meter+0.25);
+  if (n.sp>=0 && G.phrases[n.sp]>0){
+    const done=--G.phrases[n.sp]===0;
+    if (liveBar) G.meter=Math.min(1,G.meter+0.25/G.totals[n.sp]);
+    else if (done) G.meter=Math.min(1,G.meter+0.25);
+  }
 }
 /* lanes pressed by one finger act together: extras never count as a miss */
 function press(lanes,penalize=true){
@@ -685,11 +695,11 @@ addEventListener('gamepaddisconnected',()=>watchConnection(activePad()));
 let focusEl=null, focusAt=0, navScope=null, held={dir:null,next:0}, lastPoll=0;
 function scope(){
   if (getComputedStyle($('rotate')).display!=='none') return $('rotate');
-  for (const id of ['loading','pause','results','controller','looks','settings','menu']) if ($(id).classList.contains('on')) return $(id);
+  for (const id of ['loading','changed','pause','results','find','controller','looks','settings','menu']) if ($(id).classList.contains('on')) return $(id);
   return null; /* playing */
 }
 /* delete buttons are left to touch: their confirm box can't be answered with a controller */
-const focusables=root=>[...root.querySelectorAll('button,label.btn,select,input[type=range],input[type=checkbox]')]
+const focusables=root=>[...root.querySelectorAll('button,summary,a.btn,label.btn,select,input[type=range],input[type=checkbox]')]
   .filter(el=>el.getClientRects().length&&!el.disabled&&!el.dataset.touchOnly&&el.id!=='delHighway'&&el.id!=='delBg');
 function clearFocus(){ focusEl?.classList.remove('gpfocus'); focusEl=null; navScope=null; }
 function setFocus(el,root){
@@ -727,7 +737,7 @@ function select(){
   else if (el.tagName==='SELECT'){ el.selectedIndex=(el.selectedIndex+1)%el.options.length; el.dispatchEvent(new Event('change')); }
   else if (el.type!=='range') el.click();
 }
-const BACK={settings:'closeSettings',controller:'closeController',looks:'closeLooks',pause:'resume',results:'back',rotate:'rotateQuit'};
+const BACK={settings:'closeSettings',controller:'closeController',looks:'closeLooks',pause:'resume',changed:'chResume',find:'closeFind',results:'back',rotate:'rotateQuit'};
 function menuButton(i,root){
   if (i===0) select();
   else if (i===1){ if (BACK[root.id]) $(BACK[root.id]).click(); }
@@ -798,18 +808,23 @@ requestAnimationFrame(pollPad);
 /* ---------- pause / end ---------- */
 function pause(){
   if (!G||G.paused||!$('game').classList.contains('on')) return;
-  G.pos=ctx.currentTime-G.t0; G.paused=true; stopAudio(); vid.pause();
+  before=snap(); G.pos=ctx.currentTime-G.t0; G.paused=true; stopAudio(); vid.pause();
   G.held=[0,0,0,0,0]; G.chain=null; padHeld.clear(); touches.clear(); paintPads();
   show('game','pause');
 }
 $('pauseBtn').onclick=pause;
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause(); });
-$('resume').onclick=async()=>{
-  const game=G; await ensureAudio();
+let before='';
+const snap=()=>['diff','speed','controls','mode','layout','pstyle','padless','offset','highway','bg','songFirst','padmap','fpsShow','liveBar',...Object.keys(FX).map(k=>'fx_'+k)].map(k=>store.get(k,'')).join('|');
+async function resumeGame(){
+  const game=G; diff=G.diff; store.set('diff',diff); renderDiffs(); await ensureAudio();
   if (G!==game||!G.paused) return;
-  show('game'); G.paused=false;
+  show('game'); G.paused=false; buildPads(); resize();
   playFrom(G.pos); requestAnimationFrame(frame);
-};
+}
+$('resume').onclick=()=>snap()!==before?show('game','changed'):resumeGame();
+$('chResume').onclick=resumeGame;
+$('chRestart').onclick=()=>start(G.song);
 const quit=()=>{ loadToken++; stopAudio(); clearVideo(); G=null; wake?.release(); show('menu'); renderList(); };
 $('quit').onclick=quit; $('back').onclick=quit; $('rotateQuit').onclick=quit;
 $('restart').onclick=$('again').onclick=()=>start(G.song);
@@ -1171,5 +1186,46 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 
-renderLayout(); renderStyle(); renderModes(); renderDiffs(); renderControls(); renderPerf(); renderSort(); renderList();
+/* ---------- power bar setting ---------- */
+let liveBar=store.get('liveBar','0')==='1';
+function renderLive(){ const b=$('liveBar'); b.textContent=liveBar?'Actively fill: On':'Actively fill: Off'; b.className=liveBar?'sel':''; }
+$('liveBar').onclick=()=>{liveBar=!liveBar;store.set('liveBar',liveBar?'1':'0');renderLive()};
+
+/* ---------- find songs (data in setlists.js) ---------- */
+let findGame=null;
+const el=(tag,text,cls)=>{const e=document.createElement(tag); if(text) e.textContent=text; if(cls) e.className=cls; return e;};
+const enchor=(t,a)=>'https://www.enchor.us/?name='+encodeURIComponent(t)+'&artist='+encodeURIComponent(a);
+function renderFind(){
+  const body=$('findBody'); body.textContent='';
+  if (!findGame){
+    for (const s of SETLISTS){
+      const d=el('details'); d.append(el('summary',s.series));
+      for (const g of s.games){ const b=el('button',g.name+(g.noDlc?'':' + DLC')); b.onclick=()=>{findGame=g;renderFind()}; d.append(b); }
+      body.append(d);
+    }
+    return;
+  }
+  const search=el('input'); search.type='search'; search.placeholder='Filter '+findGame.name;
+  const out=el('div');
+  const draw=()=>{
+    out.textContent=''; const q=search.value.trim().toLowerCase();
+    for (const [key,title] of [['main','Main Setlist'],['dlc','DLC Songs']]){
+      out.append(el('h2',title,'group'));
+      const rows=(findGame[key]||'').split('\n').filter(Boolean).map(l=>l.split('|')).sort((a,b)=>a[0].localeCompare(b[0]));
+      if (!rows.length) out.append(el('div',key==='dlc'&&findGame.noDlc?'This game had no DLC.':'Not added yet.','empty'));
+      for (const [t,a] of rows.filter(r=>r.join(' ').toLowerCase().includes(q))){
+        const row=el('div','','song'), info=el('div','','info'), get=el('a','Get','btn');
+        info.append(el('div',t),el('small',a));
+        get.href=enchor(t,a); get.target='_blank'; get.rel='noopener';
+        get.onclick=()=>{ navigator.clipboard?.writeText(t+' '+a).catch(()=>{}); };
+        row.append(info,get); out.append(row);
+      }
+    }
+  };
+  search.oninput=draw; body.append(search,out); draw();
+}
+$('openFind').onclick=()=>{findGame=null;renderFind();show('find')};
+$('closeFind').onclick=()=>{ if(findGame){findGame=null;renderFind()} else show('settings'); };
+
+renderLive(); renderLayout(); renderStyle(); renderModes(); renderDiffs(); renderControls(); renderPerf(); renderSort(); renderList();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});

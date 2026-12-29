@@ -28,7 +28,7 @@ If notes feel early or late, adjust "Audio offset" (higher value = notes judged 
 ## PS5 controller
 Pair the DualSense in iPhone Bluetooth settings, open iHero, then press any button on it.
 Menus: D-pad or left stick move, Cross select, Circle back, right stick scroll, L1/R1 difficulty, Square sort, Triangle settings.
-Buttons for playing can be changed in Settings > Map PS5 controller. Importing files and deleting still need a tap.
+Buttons for playing can be changed in Settings > Customize Controller Layout. Importing files and deleting still need a tap.
 
 ## Controller mode
 Settings > Controller mode > On hides the color buttons and gives the highway the screen, in portrait or landscape (choose under Screen). Play with a paired controller. Tap the power bar or press its button to activate star power.
