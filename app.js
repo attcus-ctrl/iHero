@@ -792,7 +792,7 @@ function resize(){
     /* HUD on top, highway in the middle, buttons below. The neck keeps the landscape proportions so notes don't look rushed */
     const btnTop=G?$('padB').getBoundingClientRect().top:H*0.8, safeTop=Math.max(6,$('pauseBtn').offsetTop-22);
     const half=(W-10)/2, cx=W/2;
-    const barY=btnTop-28, hitY=barY-24, B=pstyle==='B'; /* the power bar lives between the highway and the buttons */
+    const barY=btnTop-BAR_H, hitY=barY-24, B=pstyle==='B'; /* the power bar is the seam between the highway and the buttons */
     const top=B?4:safeTop+HUD_H+8; /* layout B has no top bar, so the neck reaches the top */
     const stretch=(hitY-top)/(Math.min(W*0.45,H*0.3)*1.9); /* a longer neck shows more time, so notes don't speed up */
     const k=1; /* gentle slant: the far end is half as wide as the near end */
@@ -992,12 +992,16 @@ function drawCornerHud(){
   scorePlate(W-pw-8,r.bottom-76,pw,66);
 }
 
+const BAR_H=18;
 /* portrait: fills left to right across the screen, under the highway */
 function drawFlatPowerBar(){
-  const x=8, y=V.barY, w=W-16, h=18, full=ready();
-  c.beginPath(); c.roundRect(x,y,w,h,9); c.fillStyle='#05050f'; c.fill();
-  if (G.meter>0){ c.beginPath(); c.roundRect(x,y,Math.max(h,w*G.meter),h,9); logoGlow(full); c.beginPath(); c.roundRect(x,y,w,h,9); }
-  c.beginPath(); c.roundRect(x,y,w,h,9); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
+  /* with buttons: edge to edge, flush on top of them. Controller mode: a rounded bar at the bottom of the screen */
+  const x=padless?8:0, y=V.barY, w=W-x*2, h=BAR_H, r=padless?9:0, full=ready();
+  c.beginPath(); c.rect(x,y,w,h); if (r){ c.beginPath(); c.roundRect(x,y,w,h,r); } c.fillStyle='#05050f'; c.fill();
+  if (G.meter>0){ c.beginPath(); c.roundRect(x,y,Math.max(r?h:0,w*G.meter),h,r); logoGlow(full); }
+  c.beginPath();
+  if (r) c.roundRect(x,y,w,h,r); else { c.moveTo(0,y); c.lineTo(W,y); c.moveTo(0,y+h-1); c.lineTo(W,y+h-1); }
+  c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
   for (const q of [0.25,0.5,0.75]){ c.beginPath(); c.moveTo(x+w*q,y); c.lineTo(x+w*q,y+h); c.stroke(); }
   V.bar={x0:x,x1:x+w,y0:y,y1:padless?H:y+h-12}; /* short reach downwards so thumbs on the buttons don't set it off */
   if (!full || !fx.bar) return;

@@ -60,7 +60,7 @@ select{background:#0b0b0d;border:2px solid #5c606a}
 input[type=range]{accent-color:#ffd90a}
 #pause,#results,#loading{background:#000e;font-family:var(--head)}
 .big{font:italic 900 46px var(--head);color:#ffd90a;text-shadow:0 0 14px #ff8a0a}
-#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:3px;height:calc(clamp(96px,12.5vh,110px) + 8px);padding:6px 4px 8px;background:#000}
+#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:3px;height:calc(clamp(96px,12.5vh,110px) + 2px);padding:0 4px 8px;background:#000}
 body.portrait #padB{display:flex}
 /* Home Screen app: iOS can lay the page out short of the real screen, leaving a black strip at the bottom. 100vh is the full height */
 @media (display-mode:standalone) and (orientation:portrait){#game{bottom:auto;height:100vh}}
@@ -86,7 +86,7 @@ body.noglow .pad.down{filter:none;opacity:1}
 </head>
 <body>
 <div id="menu" class="screen on">
-  <div class="row"><h1>iHero <span class="hint">Build v0.17</span></h1>
+  <div class="row"><h1>iHero <span class="hint">Build v0.18</span></h1>
     <button id="openSettings">⚙ Settings</button>
   </div>
   <div class="stripe"></div>
