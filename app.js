@@ -152,7 +152,7 @@ async function getAsset(key){
 let artUrls=[];
 async function renderList(){
   const songs=await tx(['songs'],'readonly',t=>t.objectStore('songs').getAll()).catch(()=>[]);
-  const byName=(a,b)=>a.name.localeCompare(b.name);
+  const byName=(a,b)=>a.name.trim().localeCompare(b.name.trim());
   /* by artist: songs with no artist go last, each artist's songs stay alphabetical */
   songs.sort(sortBy==='artist'?(a,b)=>(!a.artist-!b.artist)||a.artist.localeCompare(b.artist)||byName(a,b):byName);
   artUrls.forEach(URL.revokeObjectURL); artUrls=[];
@@ -160,9 +160,12 @@ async function renderList(){
   if (!songs.length) list.innerHTML='<div class="empty">No songs yet. Open Settings to import some.</div>';
   let group=null;
   for (const s of songs){
-    if (sortBy==='artist' && (s.artist||'')!==group){
-      group=s.artist||'';
-      const h=document.createElement('h2'); h.className='artist'; h.textContent=group||'Unknown artist'; list.append(h);
+    /* a header for each artist, or for each first letter (numbers and symbols go under #) */
+    const first=s.name.trim().normalize('NFD').charAt(0).toUpperCase();
+    const key=sortBy==='artist'?s.artist||'':/\p{L}/u.test(first)?first:'#';
+    if (key!==group){
+      group=key;
+      const h=document.createElement('h2'); h.className='group'; h.textContent=key||'Unknown artist'; list.append(h);
     }
     const row=document.createElement('div'); row.className='song';
     let art;
@@ -504,10 +507,12 @@ function resize(){
   if (layout==='portrait'){
     /* HUD on top, highway in the middle, buttons below. The neck keeps the landscape proportions so notes don't look rushed */
     const btnTop=G?$('padB').getBoundingClientRect().top:H*0.8, safeTop=Math.max(6,$('pauseBtn').offsetTop-22);
-    const half=(W-8)/2.15, cx=4+half, hitY=btnTop-24;
-    const top=safeTop+HUD_H+22; /* highway runs right up to the panels */
-    const stretch=(hitY-top)/(half*1.9); /* a longer neck shows more time, so notes don't speed up */
-    V={cx,hitY,half,top,safeTop,stretch,horizon:(top-0.25*hitY)/0.75,left:0,right:W,n:LAYOUT[diff].length};
+    const half=(W-10)/2, cx=W/2;
+    const barY=btnTop-28, hitY=barY-24; /* the power bar lives between the highway and the buttons */
+    const top=safeTop+HUD_H+8;
+    const stretch=(hitY-top)/(Math.min(W*0.45,H*0.3)*1.9); /* a longer neck shows more time, so notes don't speed up */
+    const k=1; /* gentle slant: the far end is half as wide as the near end */
+    V={cx,hitY,half,top,safeTop,stretch,k,barY,horizon:(top-hitY/(1+k))/(1-1/(1+k)),left:0,right:W,n:LAYOUT[diff].length};
   } else {
     const inner=G?$('padL').getBoundingClientRect().right:W*0.15;
     const right=G?$('padR').getBoundingClientRect().left:W*0.85;
@@ -542,7 +547,7 @@ function makeBackdrop(dpr){
   return b;
 }
 /* z: 0 at the strike line, 1 at the far end */
-const scaleAt=z=>1/(1+3*z);
+const scaleAt=z=>1/(1+(V.k||3)*z); /* k: how strongly the neck narrows */
 const yAt=z=>V.horizon+(V.hitY-V.horizon)*scaleAt(z);
 const xAt=(u,z)=>V.cx+(u*2-1)*V.half*scaleAt(z); /* u 0..1 across the neck */
 const laneX=(l,z)=>xAt((l+0.5)/V.n,z);
@@ -564,7 +569,7 @@ function drawHighway(img,t,look){
   const tile=look*(img.height/img.width)*0.5; /* seconds covered by one copy */
   const step=3, span=V.hitY-V.horizon;
   for (let y=yAt(1);y<H;y+=step){
-    const s=(y+step/2-V.horizon)/span, z=(1/s-1)/3, z2=(span/(y+step-V.horizon)-1)/3;
+    const s=(y+step/2-V.horizon)/span, z=(1/s-1)/(V.k||3), z2=(span/(y+step-V.horizon)-1)/(V.k||3);
     const p=(t+z*look)/tile, frac=p-Math.floor(p), dv=Math.max(0.001,(z-z2)*look/tile);
     const sh=Math.max(1,Math.min(img.height,dv*img.height));
     const sy=Math.min(img.height-sh,(1-frac)*img.height);
@@ -664,14 +669,12 @@ const HUD_H=72;
 function drawTopHud(t){
   const y=V.safeTop, w=(W-68)/2; /* pause button sits between the two plates */
   scorePlate(6,y,w,HUD_H); streakPlate(W-6-w,y,w,HUD_H);
-  /* how far through the song you are */
-  c.fillStyle='#26272d'; c.fillRect(8,y+HUD_H+7,W-16,5);
-  c.fillStyle='#19a8ff'; c.fillRect(8,y+HUD_H+7,(W-16)*Math.max(0,Math.min(1,t/G.length)),5);
 }
 
 /* power bar: fixed to the highway's right rail, in the same perspective */
 function drawPowerBar(tall){
-  const z0=0.06, z1=tall?0.42:0.38, u0=tall?1.015:1.02, u1=tall?1.075:1.085, len=z1-z0;
+  if (tall) return drawFlatPowerBar();
+  const z0=0.06, z1=0.38, u0=1.02, u1=1.085, len=z1-z0;
   const full=ready();
   quad(u0,u1,z0,z1); c.fillStyle='#05050fee'; c.fill(); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
   if (G.meter>0){ quad(u0+0.01,u1-0.01,z0,z0+len*G.meter); c.fillStyle=G.spOn?'#8ff':full?'#3df':'#1668d0'; c.fill(); }
@@ -686,6 +689,24 @@ function drawPowerBar(tall){
   for (let i=0;i<3;i++){
     const z=z0+Math.random()*len, x=xAt(mid,z), y=yAt(z), dx=(Math.random()<.5?-1:1)*(12+Math.random()*18);
     bolt(x,y,x+dx,y+(Math.random()-.5)*30,10,1);
+  }
+  c.restore();
+}
+
+/* portrait: fills left to right across the screen, under the highway */
+function drawFlatPowerBar(){
+  const x=8, y=V.barY, w=W-16, h=18, full=ready();
+  c.beginPath(); c.roundRect(x,y,w,h,9); c.fillStyle='#05050f'; c.fill();
+  if (G.meter>0){ c.save(); c.clip(); c.fillStyle=G.spOn?'#8ff':full?'#3df':'#1668d0'; c.fillRect(x,y,w*G.meter,h); c.restore(); }
+  c.beginPath(); c.roundRect(x,y,w,h,9); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
+  for (const q of [0.25,0.5,0.75]){ c.beginPath(); c.moveTo(x+w*q,y); c.lineTo(x+w*q,y+h); c.stroke(); }
+  V.bar={x0:x,x1:x+w,y0:y,y1:y+h-12}; /* short reach downwards so thumbs on the buttons don't set it off */
+  if (!full) return;
+  c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=18;
+  for (const yy of [y,y+h/2,y+h]) bolt(x,yy,x+w,yy,12,1.4);
+  for (let i=0;i<5;i++){
+    const bx=x+Math.random()*w, up=Math.random()<.5;
+    bolt(bx,up?y:y+h,bx+(Math.random()-.5)*30,up?y-8-Math.random()*12:y+h+4+Math.random()*6,8,1);
   }
   c.restore();
 }
