@@ -1195,24 +1195,73 @@ $('liveBar').onclick=()=>{liveBar=!liveBar;store.set('liveBar',liveBar?'1':'0');
 let findGame=null;
 const el=(tag,text,cls)=>{const e=document.createElement(tag); if(text) e.textContent=text; if(cls) e.className=cls; return e;};
 const enchor=(t,a)=>'https://www.enchor.us/?name='+encodeURIComponent(t)+'&artist='+encodeURIComponent(a);
+/* ----- full lists, loaded from Wikipedia and saved on the phone ----- */
+function parseSongs(html){
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  doc.querySelectorAll('sup,style,.sortkey,[style*="display:none"],[style*="display: none"]').forEach(e=>e.remove());
+  const main=[], dlc=[]; let h2='', h3='';
+  const clean=s=>s.replace(/\[[^\]]*\]/g,'').replace(/["“”]/g,'').replace(/[†‡*^|]/g,'').replace(/\s+/g,' ').trim();
+  for (const node of doc.querySelectorAll('h2,h3,table.wikitable')){
+    if (node.tagName==='H2'){ h2=node.textContent; h3=''; continue; }
+    if (node.tagName==='H3'){ h3=node.textContent; continue; }
+    const grid=[];
+    [...node.rows].forEach((tr,y)=>{
+      grid[y]||=[]; let x=0;
+      for (const cell of tr.cells){
+        while (grid[y][x]!==undefined) x++;
+        for (let r=0;r<cell.rowSpan;r++) for (let k=0;k<cell.colSpan;k++) (grid[y+r]||=[])[x+k]=clean(cell.textContent);
+        x+=cell.colSpan;
+      }
+    });
+    let s=-1,a=-1,start=0;
+    for (let y=0;y<Math.min(3,grid.length)&&s<0;y++){
+      const i=grid[y].findIndex(v=>/^(song|title|track)/i.test(v||'')), j=grid[y].findIndex(v=>/artist/i.test(v||''));
+      if (i>=0&&j>=0){ s=i; a=j; start=y+1; }
+    }
+    if (s<0) continue;
+    const to=/download|dlc|track pack/i.test(h2+' '+h3)?dlc:main;
+    for (const row of grid.slice(start)) if (row[s]&&row[a]&&!/^(song|title)/i.test(row[s])) to.push(row[s]+'|'+row[a]);
+  }
+  return {main,dlc};
+}
+async function wikiPage(title){
+  const r=await fetch('https://en.wikipedia.org/w/api.php?action=parse&prop=text&format=json&formatversion=2&redirects=1&origin=*&page='+encodeURIComponent(title));
+  if (!r.ok) throw new Error('offline');
+  const j=await r.json();
+  return j.parse?parseSongs(j.parse.text):{main:[],dlc:[]};
+}
+const RB_LAST={'Rock Band':2010,'Rock Band 2':2010,'Rock Band 3':2015,'Rock Band 4':2024};
+const WIKI={'Guitar Hero III':'Guitar Hero III: Legends of Rock','Guitar Hero: World Tour':'Guitar Hero World Tour'};
+async function fullList(game){
+  const uniq=l=>[...new Set(l)].join('\n');
+  const base=await wikiPage('List of songs in '+(WIKI[game.name]||game.name));
+  const last=RB_LAST[game.name];
+  if (last) for (let y=2007;y<=last;y++){
+    const p=await wikiPage(y+' in downloadable songs for the Rock Band series');
+    base.dlc.push(...p.main,...p.dlc);
+  }
+  return {main:uniq(base.main),dlc:uniq(base.dlc)};
+}
 function renderFind(){
   const body=$('findBody'); body.textContent='';
   if (!findGame){
     for (const s of SETLISTS){
       const d=el('details'); d.append(el('summary',s.series));
-      for (const g of s.games){ const b=el('button',g.name+(g.noDlc?'':' + DLC')+(g.main?'':' (coming soon)')); b.onclick=()=>{findGame=g;renderFind()}; d.append(b); }
+      for (const g of s.games){ const b=el('button',g.name+(g.noDlc?'':' + DLC')); b.onclick=()=>{findGame=g;renderFind()}; d.append(b); }
       body.append(d);
     }
     return;
   }
   const search=el('input'); search.type='search'; search.placeholder='Filter '+findGame.name;
-  const out=el('div');
+  const out=el('div'), note=el('div','','hint');
+  const game=findGame, key='wiki_'+game.name;
+  let full=null; try{ full=JSON.parse(store.get(key,'')); }catch{}
   const draw=()=>{
     out.textContent=''; const q=search.value.trim().toLowerCase();
     for (const [key,title] of [['main','Main Setlist'],['dlc','DLC Songs']]){
       out.append(el('h2',title,'group'));
-      const rows=(findGame[key]||'').split('\n').filter(Boolean).map(l=>l.split('|')).sort((a,b)=>a[0].localeCompare(b[0]));
-      if (!rows.length) out.append(el('div',key==='dlc'&&findGame.noDlc?'This game had no DLC.':'Not added yet.','empty'));
+      const rows=(full?.[key]||game[key]||'').split('\n').filter(Boolean).map(l=>l.split('|')).sort((a,b)=>a[0].localeCompare(b[0]));
+      if (!rows.length) out.append(el('div',key==='dlc'&&findGame.noDlc?'This game had no DLC.':'None loaded.','empty'));
       for (const [t,a] of rows.filter(r=>r.join(' ').toLowerCase().includes(q))){
         const row=el('div','','song'), info=el('div','','info'), get=el('a','Get','btn');
         info.append(el('div',t),el('small',a));
@@ -1222,7 +1271,14 @@ function renderFind(){
       }
     }
   };
-  search.oninput=draw; body.append(search,out); draw();
+  search.oninput=draw; body.append(search,note,out); draw();
+  if (full) return;
+  note.textContent='Loading the full list from Wikipedia…';
+  fullList(game).then(f=>{
+    if (!f.main&&!f.dlc) throw new Error('empty');
+    full=f; store.set(key,JSON.stringify(f));
+    note.textContent=(f.main?f.main.split('\n').length:0)+' disc songs, '+(f.dlc?f.dlc.split('\n').length:0)+' DLC songs'; draw();
+  }).catch(()=>{ note.textContent='Could not load the full list. Check your internet, then open this game again.'; });
 }
 $('openFind').onclick=()=>{findGame=null;renderFind();show('find')};
 $('closeFind').onclick=()=>{ if(findGame){findGame=null;renderFind()} else show('settings'); };
