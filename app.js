@@ -318,7 +318,7 @@ async function start(song){
     const phrases={};
     for (const n of notes) if(n.sp>=0) phrases[n.sp]=(phrases[n.sp]||0)+1;
     G={song,mix,bg,video:!!video,loop,highway,length,phrases,notes:notes.map(n=>({...n,state:0,got:new Set()})),
-      head:0,score:0,streak:0,best:0,hit:0,meter:0,spOn:false,sustains:[],flash:[0,0,0,0,0],
+      fx:[],zap:9,head:0,score:0,streak:0,best:0,hit:0,meter:0,spOn:false,sustains:[],flash:[0,0,0,0,0],
       base:notes.reduce((a,n)=>a+50*n.lanes.length,0),held:[0,0,0,0,0],tapAt:[-9,-9,-9,-9,-9],paused:false};
     if (video) setVideo(video);
     spBtn.style.display='none'; buildPads(); show('game'); resize();
@@ -328,11 +328,34 @@ async function start(song){
   }catch(e){ alert(e.message||e); show('menu'); }
 }
 const mult=()=>Math.min(4,1+Math.floor(G.streak/10))*(G.spOn?2:1);
-function breakStreak(){ G.streak=0; guitarVol(0.15); }
+/* miss sound: a choked, out-of-tune string clank, made in code */
+let clank=null, lastClank=0;
+function makeClank(){
+  const sr=ctx.sampleRate, b=ctx.createBuffer(1,Math.floor(sr*0.22),sr), a=b.getChannelData(0);
+  let low=0;
+  for (let i=0;i<a.length;i++){
+    const t=i/sr, f=1-t*0.7; /* pitch sags */
+    let v=0; for (const hz of [98,104,147,211]) v+=Math.sign(Math.sin(2*Math.PI*hz*f*t));
+    low+=(Math.random()*2-1-low)*0.35;
+    a[i]=(v*0.11*Math.exp(-14*t)+low*0.9*Math.exp(-45*t))*Math.min(1,i/60);
+  }
+  return b;
+}
+function missSound(){
+  if (ctx.currentTime-lastClank<0.09) return;
+  lastClank=ctx.currentTime;
+  const src=ctx.createBufferSource(), g=ctx.createGain();
+  src.buffer=clank||=makeClank(); src.playbackRate.value=0.9+Math.random()*0.25; g.gain.value=0.7;
+  src.connect(g).connect(ctx.destination); src.start();
+}
+function breakStreak(){ G.streak=0; guitarVol(0); missSound(); }
 function complete(n,t){
   n.state=1; G.streak++; G.hit++; G.best=Math.max(G.best,G.streak);
   G.score+=50*n.lanes.length*mult(); guitarVol(1);
-  for (const l of n.lanes) for (const i of l===7?[0,1,2,3,4].slice(0,LAYOUT[diff].length):[l]) G.flash[i]=1;
+  for (const l of n.lanes) for (const i of l===7?[0,1,2,3,4].slice(0,LAYOUT[diff].length):[l]){
+    G.flash[i]=1;
+    G.fx.push({lane:i,age:0,sparks:Array.from({length:12},()=>({vx:(Math.random()-.5)*3.2,vy:1.5+Math.random()*3}))});
+  }
   if (n.end) G.sustains.push(n);
   if (n.sp>=0 && G.phrases[n.sp]>0 && --G.phrases[n.sp]===0) G.meter=Math.min(1,G.meter+0.25);
 }
@@ -410,7 +433,7 @@ for (const type of ['touchend','touchcancel']) game.addEventListener(type,e=>{
 });
 /* star power: the round button appears when the bar is full */
 const spBtn=$('spBtn');
-function activate(){ if(G&&!G.paused&&G.meter>=0.999){ G.spOn=true; spBtn.style.display='none'; } }
+function activate(){ if(G&&!G.paused&&G.meter>=0.999){ G.spOn=true; G.zap=0; spBtn.style.display='none'; } }
 spBtn.addEventListener('touchstart',e=>{ e.preventDefault(); e.stopPropagation(); activate(); },{passive:false});
 spBtn.addEventListener('click',activate);
 const KEYS={a:0,s:1,d:2,f:3,g:4};
@@ -517,6 +540,65 @@ function disc(x,y,rx,color,star){
   oval(-ry*0.3,rx*0.42,ry*0.42,'#fff'); /* raised cap */
   if (star){ c.fillStyle=color; c.font=`${rx*0.8}px system-ui`; c.textAlign='center'; c.fillText('★',x,y+ry*0.25); }
 }
+/* burst where a note is struck: flash, shockwave ring and sparks */
+function drawHits(dt){
+  const rx=V.half*0.16;
+  c.save(); c.globalCompositeOperation='lighter';
+  G.fx=G.fx.filter(f=>(f.age+=dt)<0.35);
+  for (const f of G.fx){
+    const x=laneX(f.lane,0), y=V.hitY, k=f.age/0.35, color=COLORS[f.lane];
+    c.globalAlpha=1-k;
+    const glow=c.createRadialGradient(x,y,0,x,y,rx*1.7);
+    glow.addColorStop(0,'#fff'); glow.addColorStop(0.35,color); glow.addColorStop(1,'#0000');
+    c.fillStyle=glow; c.beginPath(); c.ellipse(x,y-rx*0.3,rx*1.7,rx*(1.7-k),0,0,7); c.fill();
+    c.strokeStyle=color; c.lineWidth=5*(1-k)+1;
+    c.beginPath(); c.ellipse(x,y,rx*(1+k*1.3),rx*(1+k*1.3)*0.45,0,0,7); c.stroke();
+    c.fillStyle='#ffe9a0';
+    for (const p of f.sparks){
+      const px=x+p.vx*rx*k*1.6, py=y-(p.vy*k-2.6*k*k)*rx*1.5;
+      c.beginPath(); c.arc(px,py,Math.max(0.5,3.5*(1-k)),0,7); c.fill();
+    }
+  }
+  /* held long notes keep throwing sparks */
+  for (const n of G.sustains) for (const l of n.lanes) if (l<5){
+    c.globalAlpha=0.9; c.fillStyle=COLORS[l];
+    for (let i=0;i<5;i++){ c.beginPath(); c.arc(laneX(l,0)+(Math.random()-.5)*rx*1.6,V.hitY-Math.random()*rx*1.8,1.5+Math.random()*2,0,7); c.fill(); }
+  }
+  c.restore();
+}
+/* star power lightning: a big strike on activation, then crackling along the rails */
+function bolt(x0,y0,x1,y1,jag,width){
+  const pts=[[x0,y0]], n=9, dx=x1-x0, dy=y1-y0, len=Math.hypot(dx,dy)||1;
+  for (let i=1;i<n;i++){ const k=i/n, off=(Math.random()-.5)*jag; pts.push([x0+dx*k-dy/len*off, y0+dy*k+dx/len*off]); }
+  pts.push([x1,y1]);
+  for (const [color,w] of [['#1590ff',width*2.6],['#bff4ff',width]]){
+    c.strokeStyle=color; c.lineWidth=w; c.beginPath();
+    pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y)); c.stroke();
+  }
+}
+function drawLightning(dt){
+  G.zap+=dt;
+  const strike=Math.max(0,1-G.zap/0.8); /* 1 at activation, gone after 0.8s */
+  c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=16;
+  if (strike>0){
+    c.globalAlpha=strike*0.3; c.fillStyle='#bff4ff'; c.fillRect(0,0,W,H);
+    c.globalAlpha=strike;
+    for (const side of [0,1]){
+      const top=V.cx+(side?1:-1)*V.half*1.5;
+      bolt(top,-10,xAt(side,0),V.hitY,70,3+4*strike);
+      bolt(top+(side?60:-60),-10,xAt(side,0.35),yAt(0.35),55,2+2*strike);
+    }
+  }
+  c.globalAlpha=0.85;
+  for (const side of [0,1]){
+    for (let i=0;i<3;i++){
+      const z=i*0.28;
+      bolt(xAt(side,z),yAt(z),xAt(side,z+0.28),yAt(z+0.28),20*scaleAt(z),2.2*scaleAt(z)+0.6);
+    }
+    if (Math.random()<0.12){ const z=Math.random()*0.5, x=xAt(side,z), y=yAt(z); bolt(x,y,x+(side?1:-1)*(30+Math.random()*60),y-20-Math.random()*60,30,1.8); }
+  }
+  c.restore();
+}
 function panel(x,y,w,h){ c.fillStyle='#05050fe0'; c.strokeStyle='#aab'; c.lineWidth=1.5; c.beginPath(); c.roundRect(x,y,w,h,10); c.fill(); c.stroke(); }
 function text(s,x,y,size,color,align='center'){ c.font=`800 ${size}px -apple-system,system-ui,sans-serif`; c.textAlign=align; c.fillStyle=color; c.fillText(s,x,y); }
 
@@ -591,6 +673,8 @@ function frame(ts){
       else disc(laneX(l,z),y,V.half*0.16*s,G.spOn?'#4ff':COLORS[l],star);
     }
   }
+  drawHits(dt);
+  if (G.spOn) drawLightning(dt);
   /* HUD */
   const pw=Math.max(120,Math.min(210,(V.cx-V.half*0.5)-V.left-10));
   panel(V.left+6,8,pw,62);
