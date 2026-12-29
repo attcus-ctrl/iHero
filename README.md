@@ -19,14 +19,19 @@ Your songs are NOT uploaded; they stay on the phone.
 - Import large libraries in small batches.
 
 ## Playing
-Choose Controls A, B or C on the main menu.
+Choose Screen, Hit mode and Controls (landscape) in Settings.
 C: Easy G R Y on both sides; Medium G Y | R B; Hard/Expert G Y O | R B O.
 A: the same colours on both sides. B: Easy G R Y on both sides; Medium G R | Y B; Hard/Expert G R Y | Y B O. Tap as a note reaches the ring.
 Chords: use both thumbs, or put one thumb on the line between two buttons to press both. Long notes: hold. Star power: hit every note in star phrases to fill the bar on the highway. When full, tap the round star button.
 If notes feel early or late, adjust "Audio offset" (higher value = notes judged and shown later).
 
+## PS5 controller
+Pair the DualSense in iPhone Bluetooth settings, open iHero, then press any button on it.
+Menus: D-pad or left stick move, Cross select, Circle back, right stick scroll, L1/R1 difficulty, Square sort, Triangle settings.
+Buttons for playing can be changed in Settings > Map PS5 controller. Importing files and deleting still need a tap.
+
 ## Highway and background
-Main menu > "Highway & background". Highways: Clone Hero style PNG/JPG images. Backgrounds: PNG/JPG or MP4 video.
+Settings > "Highway & background". Highways: Clone Hero style PNG/JPG images. Backgrounds: PNG/JPG or MP4 video.
 
 ## Updating
 If you change a file, bump CACHE in sw.js, then close and reopen the app twice.

@@ -73,11 +73,14 @@ body.portrait.slant #padB{display:block;height:calc(clamp(210px,30vh,280px) + en
 body.portrait.slant #padB .pad{position:absolute;inset:0;border-radius:0;box-shadow:none;background:radial-gradient(circle at 100% 100%,#0007 30%,#fff5 55%,#0000 70%,#0006),var(--c)}
 body.portrait.slant #padB .pad.down{transform:none;filter:brightness(1.6)}
 body.portrait.slant #pauseBtn{left:36px;top:max(6px,env(safe-area-inset-top))}
+.gpfocus{outline:3px solid #19a8ff!important;outline-offset:2px;box-shadow:0 0 16px #19a8ff,inset 0 0 8px #19a8ff66!important}
+#toast{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:7px 14px;border-radius:20px;background:#0b0b0df0;border:1px solid #19a8ff;font-size:13px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
+#toast.on{opacity:1}
 </style>
 </head>
 <body>
 <div id="menu" class="screen on">
-  <div class="row"><h1>iHero <span class="hint">Build v0.12</span></h1>
+  <div class="row"><h1>iHero <span class="hint">Build v0.13</span></h1>
     <button id="openSettings">⚙ Settings</button>
   </div>
   <div class="stripe"></div>
@@ -120,13 +123,14 @@ body.portrait.slant #pauseBtn{left:36px;top:max(6px,env(safe-area-inset-top))}
 <div id="controller" class="screen">
   <div class="row"><h1>Controller</h1><button id="resetMap">Reset</button><button id="closeController">Done</button></div>
   <div class="hint" id="padStatus"></div>
-  <div class="hint">Tap a color, then press a button on the controller. Options pauses the game.</div>
+  <div class="hint">Tap a color, then press a button on the controller. Options pauses the game.<br>Menus: D-pad or left stick to move, ✕ select, ○ back, right stick scroll, L1/R1 difficulty, □ sort, △ settings.</div>
   <div id="mapList"></div>
 </div>
 <div id="loading" class="screen"><div id="loadText">Loading…</div></div>
 <div id="pause" class="screen"><div class="big">Paused</div><div class="row"><button id="resume">Resume</button><button id="restart">Restart</button><button id="quit">Quit</button></div></div>
 <div id="results" class="screen"><div id="resText"></div><div class="row"><button id="again">Play again</button><button id="back">Songs</button></div></div>
 <div id="rotate"><div id="rotateText"></div><button id="rotateQuit">Back to songs</button></div>
+<div id="toast" role="status"></div>
 <script src="parse.js"></script>
 <script src="app.js"></script>
 </body>

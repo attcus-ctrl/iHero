@@ -20,17 +20,39 @@ let layout=store.get('layout','landscape')==='portrait'?'portrait':'landscape';
 let pstyle=store.get('pstyle','A')==='B'?'B':'A';
 const LO=0.68, HI=1.32;
 const slanted=()=>layout==='portrait'&&pstyle==='B';
-function clipSquare(pts){ /* keep a polygon inside p<=1 and q<=1 */
-  for (const k of [0,1]) pts=pts.flatMap((a,i)=>{
-    const b=pts[(i+1)%pts.length], out=a[k]<=1?[a]:[];
-    if ((a[k]<=1)!==(b[k]<=1)){ const f=(1-a[k])/(b[k]-a[k]); out.push([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]); }
+/* Coordinates: X from the left of the button area, Y up from its bottom. */
+function clipHalf(pts,f){ /* keep the part of a polygon where f(point)>=0 */
+  return pts.flatMap((a,i)=>{
+    const b=pts[(i+1)%pts.length], fa=f(a), fb=f(b), out=fa>=0?[a]:[];
+    if ((fa>=0)!==(fb>=0)){ const k=fa/(fa-fb); out.push([a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]); }
     return out;
   });
-  return pts;
 }
-function slantShape(i,n){
-  const a0=i/n+(i?0.006:0), a1=(i+1)/n-(i<n-1?0.006:0), pt=(s,a)=>[s*(1-a),s*a];
-  return 'polygon('+clipSquare([pt(LO,a0),pt(LO,a1),pt(HI,a1),pt(HI,a0)]).map(([p,q])=>`${(1-p)*100}% ${(1-q)*100}%`).join(',')+')';
+const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1]},0))/2;
+/* cut the band straight across, at the places that give each of the n colours an equal area */
+function slantCuts(w,h,n){
+  const D=Math.hypot(w,h), along=([x,y])=>(x*w+y*h)/D, s=([x,y])=>(w-x)/w+y/h;
+  let band=[[0,0],[w,0],[w,h],[0,h]];
+  band=clipHalf(clipHalf(band,p=>s(p)-LO),p=>HI-s(p));
+  const before=u=>clipHalf(band,p=>u-along(p)), total=area(band), cuts=[0];
+  for (let i=1;i<n;i++){
+    let lo=0, hi=D;
+    for (let k=0;k<30;k++){ const m=(lo+hi)/2; if (area(before(m))<total*i/n) lo=m; else hi=m; }
+    cuts.push(lo);
+  }
+  cuts.push(D);
+  return {band,cuts,along,s};
+}
+let slant=null;
+function shapeSlant(){
+  const el=$('padB'), r=el.getBoundingClientRect(), pads=[...el.children];
+  if (!slanted()||!pads.length||!r.width) return;
+  slant=slantCuts(r.width,r.height,pads.length);
+  pads.forEach((p,i)=>{
+    const a=slant.cuts[i]+(i?1.5:0), b=slant.cuts[i+1]-(i<pads.length-1?1.5:0);
+    const poly=clipHalf(clipHalf(slant.band,q=>slant.along(q)-a),q=>b-slant.along(q));
+    p.style.clipPath='polygon('+poly.map(([x,y])=>`${x/r.width*100}% ${(1-y/r.height)*100}%`).join(',')+')';
+  });
 }
 const padsFor=side=>controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
 
@@ -195,7 +217,7 @@ async function renderList(){
     info.append(n,sub);
     const play=document.createElement('button'); play.textContent='Play'; play.onclick=()=>start(s);
     row.append(art,info,play);
-    const del=document.createElement('button'); del.textContent='✕';
+    const del=document.createElement('button'); del.textContent='✕'; del.dataset.touchOnly='1';
     del.onclick=async()=>{ if(confirm('Delete "'+s.name+'"?')){
       await tx(['songs','files'],'readwrite',t=>{t.objectStore('songs').delete(s.id);t.objectStore('files').delete(s.id)}); renderList(); }};
     row.append(del);
@@ -348,6 +370,15 @@ function slideRepeats(t){
   }
 }
 let wake;
+async function ensureAudio(){
+  await Promise.race([ctx.resume().catch(()=>{}),new Promise(ok=>setTimeout(ok,300))]);
+  if (ctx.state==='running') return;
+  show('loading'); $('loadText').textContent='Tap the screen to turn the sound on';
+  await new Promise(ok=>{
+    const go=()=>ctx.resume().then(()=>{ removeEventListener('touchend',go); removeEventListener('click',go); ok(); });
+    addEventListener('touchend',go); addEventListener('click',go);
+  });
+}
 async function start(song){
   /* must happen inside the tap for iOS to allow sound */
   if (navigator.audioSession) navigator.audioSession.type='playback';
@@ -383,6 +414,8 @@ async function start(song){
     G={song,mix,bg,video:!!video,loop,highway,length,phrases,notes:notes.map(n=>({...n,state:0,got:new Set()})),
       fx:[],zap:9,head:0,score:0,streak:0,best:0,hit:0,meter:0,spOn:false,sustains:[],flash:[0,0,0,0,0],
       base:notes.reduce((a,n)=>a+50*n.lanes.length,0),held:[0,0,0,0,0],tapAt:[-9,-9,-9,-9,-9],chain:null,autoAt:[-9,-9,-9,-9,-9],paused:false};
+    await ensureAudio();
+    if (token!==loadToken) return;
     if (video) setVideo(video);
     buildPads(); show('game'); resize();
     playFrom(-2);
@@ -440,10 +473,6 @@ function buildPads(){
       const p=document.createElement('div'); p.className='pad'; p.dataset.lane=lane; p.style.setProperty('--c',COLORS[lane]);
       el.append(p);
     }
-    if (side==='B'){
-      const pads=[...el.children];
-      if (slanted()) pads.forEach((p,i)=>p.style.clipPath=slantShape(i,pads.length));
-    }
   }
 }
 /* A finger on or near the line between two buttons presses both.
@@ -451,12 +480,14 @@ function buildPads(){
 function lanesAt(x,y,prev){
   const found=[];
   if (slanted()){
-    const r=$('padB').getBoundingClientRect(), p=(r.right-x)/r.width, q=(r.bottom-y)/r.height, s=p+q;
-    if (y<r.top-10 || s<LO-0.15 || s>HI+0.15) return found;
-    const pads=[...$('padB').children], at=q/s*pads.length;
-    pads.forEach((el,i)=>{
-      const slop=prev?.some(h=>h.p===el)?0.28:0.14; /* the line between two presses both */
-      if (at>=i-slop && at<=i+1+slop) found.push({p:el,lane:+el.dataset.lane});
+    const r=$('padB').getBoundingClientRect(), pt=[x-r.left,r.bottom-y];
+    if (!slant || y<r.top-10) return found;
+    const s=slant.s(pt), u=slant.along(pt);
+    if (s<LO-0.15 || s>HI+0.15) return found;
+    [...$('padB').children].forEach((el,i)=>{
+      const a=slant.cuts[i], b=slant.cuts[i+1];
+      const slop=(b-a)*(prev?.some(h=>h.p===el)?0.28:0.14); /* the line between two presses both */
+      if (u>=a-slop && u<=b+slop) found.push({p:el,lane:+el.dataset.lane});
     });
     return found;
   }
@@ -518,7 +549,7 @@ const TARGETS=['Green','Red','Yellow','Blue','Orange','Star power'];
 const DEFAULT_MAP=[6,4,5,7,0,3]; /* L2 L1 R1 R2 ✕, star power on △ */
 let map=DEFAULT_MAP.slice();
 try{ const m=JSON.parse(store.get('padmap','')); if(Array.isArray(m)&&m.length===6) map=m; }catch{}
-let waiting=-1, wasDown=[], padHeld=new Map();
+let waiting=-1, wasDown=null, padHeld=new Map(), padId=null;
 function renderMap(){
   const el=$('mapList'); el.textContent='';
   TARGETS.forEach((name,i)=>{
@@ -535,28 +566,135 @@ function assign(button){
   if (other>=0) map[other]=map[waiting]; /* swap, so two colours never share a button */
   map[waiting]=button; waiting=-1; store.set('padmap',JSON.stringify(map)); renderMap();
 }
-function pollPad(){
-  const gp=[...(navigator.getGamepads?.()||[])].find(Boolean);
-  const status=gp?'Controller connected':'No controller yet. Pair it in iPhone Bluetooth settings, then press any button on it.';
-  if ($('padStatus').textContent!==status) $('padStatus').textContent=status;
-  const down=gp?gp.buttons.map(b=>b.pressed):[], lanes=[];
-  for (let i=0;i<Math.max(down.length,wasDown.length);i++){
-    if (!!down[i]===!!wasDown[i]) continue;
+
+let toastTimer;
+function toast(msg){
+  const el=$('toast'); el.textContent=msg; el.classList.add('on');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('on'),2500);
+}
+const pads=()=>{ try{ return [...(navigator.getGamepads?.()||[])].filter(p=>p&&p.connected!==false) }catch{ return [] } };
+const activePad=()=>{ const all=pads(); return all.find(p=>p.mapping==='standard')||all[0]||null; };
+function releasePad(){
+  for (const h of padHeld.values()) if (h.game===G && !G.paused) release(h.lane);
+  padHeld.clear();
+}
+function watchConnection(gp){
+  const id=gp?gp.id:null;
+  if (id===padId) return;
+  if (id){ toast('🎮 Controller connected'); }
+  else { toast('Controller disconnected'); releasePad(); clearFocus(); pause(); }
+  padId=id; wasDown=null; /* the press that wakes the controller shouldn't click anything */
+}
+addEventListener('gamepadconnected',()=>watchConnection(activePad()));
+addEventListener('gamepaddisconnected',()=>watchConnection(activePad()));
+
+/* ----- menu navigation ----- */
+let focusEl=null, focusAt=0, navScope=null, held={dir:null,next:0}, lastPoll=0;
+function scope(){
+  if (getComputedStyle($('rotate')).display!=='none') return $('rotate');
+  for (const id of ['loading','pause','results','controller','looks','settings','menu']) if ($(id).classList.contains('on')) return $(id);
+  return null; /* playing */
+}
+/* delete buttons are left to touch: their confirm box can't be answered with a controller */
+const focusables=root=>[...root.querySelectorAll('button,label.btn,select,input[type=range],input[type=checkbox]')]
+  .filter(el=>el.getClientRects().length&&!el.disabled&&!el.dataset.touchOnly&&el.id!=='delHighway'&&el.id!=='delBg');
+function clearFocus(){ focusEl?.classList.remove('gpfocus'); focusEl=null; navScope=null; }
+function setFocus(el,root){
+  focusEl?.classList.remove('gpfocus'); focusEl=el;
+  if (!el) return;
+  el.classList.add('gpfocus'); focusAt=focusables(root).indexOf(el);
+  el.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+/* keep a highlight on screen as screens change and lists redraw */
+function keepFocus(root){
+  const list=focusables(root);
+  if (root!==navScope){ navScope=root; setFocus(list[0],root); }
+  else if (!focusEl||!list.includes(focusEl)) setFocus(list[Math.min(Math.max(focusAt,0),list.length-1)],root);
+}
+function navigate(dir,root){
+  if (focusEl?.type==='range' && (dir==='left'||dir==='right')){
+    dir==='left'?focusEl.stepDown():focusEl.stepUp(); focusEl.dispatchEvent(new Event('input')); return;
+  }
+  const from=focusEl.getBoundingClientRect(), vertical=dir==='up'||dir==='down', sign=dir==='up'||dir==='left'?-1:1;
+  const mid=r=>[r.left+r.width/2,r.top+r.height/2];
+  let best=null, bestScore=1e9;
+  for (const el of focusables(root)){
+    if (el===focusEl) continue;
+    const r=el.getBoundingClientRect(), [x,y]=mid(r), [fx,fy]=mid(from);
+    const ahead=sign*(vertical?y-fy:x-fx), aside=Math.abs(vertical?x-fx:y-fy);
+    if (ahead<=4 || (!vertical && aside>Math.max(from.height,r.height)*0.7)) continue;
+    const score=ahead+(vertical?aside*0.3:aside*2);
+    if (score<bestScore){ bestScore=score; best=el; }
+  }
+  if (best) setFocus(best,root);
+}
+function select(){
+  const el=focusEl; if (!el) return;
+  if (el.matches('label.btn')) toast('Tap the screen to pick files');
+  else if (el.tagName==='SELECT'){ el.selectedIndex=(el.selectedIndex+1)%el.options.length; el.dispatchEvent(new Event('change')); }
+  else if (el.type!=='range') el.click();
+}
+const BACK={settings:'closeSettings',controller:'closeController',looks:'closeLooks',pause:'resume',results:'back',rotate:'rotateQuit'};
+function menuButton(i,root){
+  if (i===0) select();
+  else if (i===1){ if (BACK[root.id]) $(BACK[root.id]).click(); }
+  else if (root.id==='menu'){
+    if (i===2) $(sortBy==='name'?'sortArtist':'sortName').click();
+    if (i===3) $('openSettings').click();
+    if (i===4||i===5){
+      const k=Math.min(3,Math.max(0,DIFFS.indexOf(diff)+(i===4?-1:1)));
+      $('diffs').children[k].click();
+    }
+  }
+}
+function sticks(gp,root,time,dt){
+  const ax=i=>Math.abs(gp.axes[i]||0)>0.2?gp.axes[i]:0, b=i=>gp.buttons[i]?.pressed;
+  const x=ax(0), y=ax(1);
+  let dir=b(12)?'up':b(13)?'down':b(14)?'left':b(15)?'right':null;
+  if (!dir && (x||y)) dir=Math.abs(x)>Math.abs(y)?(x<0?'left':'right'):(y<0?'up':'down');
+  if (dir!==held.dir){ held={dir,next:time+380}; if (dir) navigate(dir,root); }
+  else if (dir && time>=held.next){ held.next=time+170; navigate(dir,root); }
+  const scroll=ax(3); /* right stick */
+  if (scroll) (root.id==='menu'?$('list'):root).scrollBy(0,scroll*900*dt);
+}
+
+function pollPad(time=0){
+  requestAnimationFrame(pollPad);
+  if (document.hidden) return;
+  const dt=Math.min(0.05,(time-lastPoll)/1000||0.016); lastPoll=time;
+  const gp=activePad(); watchConnection(gp);
+  const status=gp?'Connected: '+gp.id:'No controller yet. Pair it in iPhone Bluetooth settings, then press any button on it.';
+  if (!gp){ if ($('padStatus').textContent!==status) $('padStatus').textContent=status; return; }
+  const down=gp.buttons.map(b=>b.pressed);
+  const pressed=down.map((d,i)=>d?BTN[i]||'Button '+i:'').filter(Boolean).join(', ');
+  const readout=status+' · Pressing: '+(pressed||'nothing');
+  if ($('padStatus').textContent!==readout) $('padStatus').textContent=readout;
+  if (!wasDown){ wasDown=down; return; }
+  const lanes=[];
+  for (let i=0;i<down.length;i++){
+    if (down[i]===!!wasDown[i]) continue;
     if (!down[i]){ /* let go */
       const h=padHeld.get(i); padHeld.delete(i);
       if (h && h.game===G && !G.paused) release(h.lane);
-    } else if (waiting>=0 && $('controller').classList.contains('on')){ if (i!==9) assign(i); }
-    else if (G && $('game').classList.contains('on')){
-      if (i===9){ G.paused?$('resume').click():pause(); continue; }
+      continue;
+    }
+    const root=scope();
+    if (waiting>=0 && root===$('controller')){ if (i===9){ waiting=-1; renderMap(); } else assign(i); }
+    else if (i===9 && G && $('game').classList.contains('on')) G.paused?$('resume').click():pause();
+    else if (!root){
       const t=map.indexOf(i);
       if (t===5) activate();
-      else if (t>=0 && t<LAYOUT[diff].length && !G.paused){ lanes.push(t); padHeld.set(i,{lane:t,game:G}); }
+      else if (G && t>=0 && t<LAYOUT[diff].length && !G.paused){ lanes.push(t); padHeld.set(i,{lane:t,game:G}); }
     }
+    else if (i<=5){ keepFocus(root); menuButton(i,root); }
   }
   wasDown=down;
   if (lanes.length) press(lanes); /* buttons hit together count as one chord */
-  requestAnimationFrame(pollPad);
+  const root=scope();
+  if (root){ keepFocus(root); sticks(gp,root,time,dt); } else clearFocus();
 }
+addEventListener('touchstart',clearFocus,{passive:true});
+document.addEventListener('visibilitychange',()=>{ releasePad(); wasDown=null; held={dir:null,next:0}; });
 $('openController').onclick=()=>{waiting=-1;renderMap();show('controller')};
 $('closeController').onclick=()=>{waiting=-1;show('settings')};
 $('resetMap').onclick=()=>{map=DEFAULT_MAP.slice();waiting=-1;store.set('padmap',JSON.stringify(map));renderMap()};
@@ -572,7 +710,9 @@ function pause(){
 $('pauseBtn').onclick=pause;
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause(); });
 $('resume').onclick=async()=>{
-  await ctx.resume(); show('game'); G.paused=false;
+  const game=G; await ensureAudio();
+  if (G!==game||!G.paused) return;
+  show('game'); G.paused=false;
   playFrom(G.pos); requestAnimationFrame(frame);
 };
 const quit=()=>{ loadToken++; stopAudio(); clearVideo(); G=null; wake?.release(); show('menu'); renderList(); };
@@ -591,6 +731,7 @@ function finish(){
 const cv=$('stage'), c=cv.getContext('2d');
 let W=0,H=0,V={},backdrop,last=0;
 function resize(){
+  shapeSlant();
   const dpr=Math.min(devicePixelRatio||1,2);
   W=innerWidth; H=innerHeight; cv.width=W*dpr; cv.height=H*dpr; c.setTransform(dpr,0,0,dpr,0,0);
   if (layout==='portrait'){
@@ -788,27 +929,12 @@ function drawPowerBar(tall){
   c.restore();
 }
 
-/* layout B: score and streak fill the two corners the slanted buttons leave, edge to edge */
-function wedge(pts){
-  c.beginPath(); pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y)); c.closePath();
-  c.fillStyle='#0b0b0f'; c.fill(); c.strokeStyle='#5c606a'; c.lineWidth=2; c.stroke();
-}
+/* layout B: bordered score and streak boxes in the two corners the slanted buttons leave */
 function drawCornerHud(){
-  const r=$('padB').getBoundingClientRect(), y0=r.top, A=r.height, y1=r.bottom;
-  c.fillStyle='#000'; c.fillRect(0,y0,W,A); /* hide the neck behind the buttons */
-  wedge([[0,y0],[W*(2-HI),y0],[0,y0+A*(2-HI)]]);
-  text('SCORE',12,y0+20,12,'#888c96','left');
-  text(Math.round(G.score),12,y0+48,28,'#fff','left');
-  text('★'.repeat(stars())+'☆'.repeat(5-stars()),12,y0+72,17,'#ffd90a','left');
-  const mx=W*0.34, my=y0+34, col=multColor();
-  c.beginPath(); c.arc(mx,my,19,0,7); c.strokeStyle=col; c.lineWidth=3; c.stroke();
-  text(mult()+'x',mx,my+6,18,col);
-  wedge([[W,y1],[W*(1-LO),y1],[W,y1-A*LO]]);
-  const base=y1-Math.max(10,parseFloat(getComputedStyle($('padB')).paddingBottom)||0);
-  text('NOTE STREAK',W-12,base-52,12,'#888c96','right');
-  text(G.streak,W-12,base-18,34,'#fff','right');
-  const lit=G.streak>=30?10:G.streak%10;
-  for (let i=0;i<10;i++){ c.fillStyle=i<lit?multColor():'#26272d'; c.fillRect(W-112+i*10,base-10,8,6); }
+  const r=$('padB').getBoundingClientRect(), y0=r.top;
+  c.fillStyle='#000'; c.fillRect(0,y0,W,r.height); /* hide the neck behind the buttons */
+  scorePlate(8,y0+6,150,66);
+  streakPlate(W-150,r.bottom-78,138,66);
 }
 
 /* portrait: fills left to right across the screen, under the highway */
