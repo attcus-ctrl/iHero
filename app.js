@@ -563,10 +563,10 @@ addEventListener('keyup',e=>{ if(e.key in KEYS) release(KEYS[e.key]); });
 
 /* ---------- Bluetooth controller (DualSense) ---------- */
 const BTN=['✕','○','□','△','L1','R1','L2','R2','Create','Options','L3','R3','D-pad up','D-pad down','D-pad left','D-pad right','PS','Touchpad'];
-const TARGETS=['Green','Red','Yellow','Blue','Orange','Star power'];
-const DEFAULT_MAP=[6,4,5,7,0,3]; /* L2 L1 R1 R2 ✕, star power on △ */
+const TARGETS=['Green','Red','Yellow','Blue','Orange','Star power','Pause'];
+const DEFAULT_MAP=[6,4,5,7,0,3,9]; /* L2 L1 R1 R2 ✕, star power on △, pause on Options (start) */
 let map=DEFAULT_MAP.slice();
-try{ const m=JSON.parse(store.get('padmap','')); if(Array.isArray(m)&&m.length===6) map=m; }catch{}
+try{ const m=JSON.parse(store.get('padmap','')); if(Array.isArray(m)&&(m.length===6||m.length===7)) map=m.length===6?[...m,9]:m; /* maps saved before pause was mappable */ }catch{}
 let waiting=-1, wasDown=null, padHeld=new Map(), padId=null;
 function renderMap(){
   const el=$('mapList'); el.textContent='';
@@ -697,11 +697,13 @@ function pollPad(time=0){
       continue;
     }
     const root=scope();
-    if (waiting>=0 && root===$('controller')){ if (i===9){ waiting=-1; renderMap(); } else assign(i); }
-    else if (i===9 && G && $('game').classList.contains('on')) G.paused?$('resume').click():pause();
+    if (waiting>=0 && root===$('controller')) assign(i);
+    /* on the pause screen, menu buttons and the D-pad keep their menu jobs */
+    else if (i===map[6] && root===$('pause') && i>5 && (i<12||i>15)) $('resume').click();
     else if (!root){
       const t=map.indexOf(i);
-      if (t===5) activate();
+      if (t===6) pause();
+      else if (t===5) activate();
       else if (G && t>=0 && t<LAYOUT[diff].length && !G.paused){ lanes.push(t); padHeld.set(i,{lane:t,game:G}); }
     }
     else if (i<=5){ keepFocus(root); menuButton(i,root); }
