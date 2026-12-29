@@ -10,6 +10,9 @@ let diff=store.get('diff','easy');
 const SPLIT={easy:{L:[0,1,2],R:[0,1,2]},medium:{L:[0,1],R:[2,3]},hard:{L:[0,1,2],R:[2,3,4]},expert:{L:[0,1,2],R:[2,3,4]}};
 SPLIT.C={easy:{L:[0,1,2],R:[0,1,2]},medium:{L:[0,2],R:[1,3]},hard:{L:[0,2,4],R:[1,3,4]},expert:{L:[0,2,4],R:[1,3,4]}};
 let controls=store.get('controls','A');
+/* tap: hit every note. slide: hit once, then hold for repeats. hold: anything you're holding hits */
+const MODES={tap:'Regular',slide:'Hit + hold',hold:'Hold'};
+let mode=store.get('mode','slide'); if(!MODES[mode]) mode='slide';
 const padsFor=side=>controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
 
 /* ---------- storage ---------- */
@@ -135,7 +138,9 @@ for (const [input,kind] of [['inHighway','highway'],['inImage','image'],['inVide
 $('delHighway').onclick=()=>deleteAsset('highway'); $('delBg').onclick=()=>deleteAsset('bg');
 $('songFirst').onchange=e=>store.set('songFirst',e.target.checked?'1':'0');
 $('openLooks').onclick=()=>{renderLooks();show('looks')};
-$('closeLooks').onclick=()=>show('menu');
+$('closeLooks').onclick=()=>show('settings');
+$('openSettings').onclick=()=>show('settings');
+$('closeSettings').onclick=()=>show('menu');
 async function getAsset(key){
   const id=store.get(key,'');
   return id?tx(['assets'],'readonly',t=>t.objectStore('assets').get(id)).catch(()=>null):null;
@@ -204,6 +209,15 @@ function renderControls(){
   for (const k of ['A','B','C']){
     const b=$('ctl'+k); b.className=k===controls?'sel':'';
     b.onclick=()=>{controls=k;store.set('controls',k);renderControls()};
+  }
+}
+function renderModes(){
+  $('modes').textContent='';
+  for (const k in MODES){
+    const b=document.createElement('button');
+    b.textContent=MODES[k]; b.className=k===mode?'sel':'';
+    b.onclick=()=>{mode=k;store.set('mode',k);renderModes()};
+    $('modes').append(b);
   }
 }
 function renderDiffs(){
@@ -296,11 +310,13 @@ function syncVideo(t){
 const WINDOW=0.14;
 /* holding: keep the same button(s) down and repeats of that note or chord hit by themselves */
 function slideRepeats(t){
-  for (let i=Math.max(1,G.head);i<G.notes.length&&G.notes[i].t<=t;i++){
+  for (let i=G.head;i<G.notes.length&&G.notes[i].t<=t;i++){
     const n=G.notes[i], p=G.notes[i-1];
-    if (n.state||G.chain!==p||n.lanes[0]===7||String(n.lanes)!==String(p.lanes)) continue;
-    if (!n.lanes.every(l=>G.held[l]>0)) continue;
-    for (const l of n.lanes) G.autoAt[l]=t;
+    if (mode==='tap'||n.state) continue;
+    const open=n.lanes[0]===7;
+    if (mode==='slide'&&(G.chain!==p||open||String(n.lanes)!==String(p?.lanes))) continue;
+    if (!(open?G.held.some(Boolean):n.lanes.every(l=>G.held[l]>0))) continue;
+    if (!open) for (const l of n.lanes) G.autoAt[l]=t;
     complete(n,t);
   }
 }
@@ -379,7 +395,7 @@ function press(lanes,penalize=true){
       used=true; complete(n,t); break;
     }
   }
-  if (!used && penalize && t>0 && !lanes.some(l=>t-G.autoAt[l]<WINDOW)) breakStreak(); /* stray tap */
+  if (!used && penalize && mode!=='hold' && t>0 && !lanes.some(l=>t-G.autoAt[l]<WINDOW)) breakStreak(); /* stray tap */
 }
 function release(lane){
   if (!G) return;
@@ -710,5 +726,5 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 
-renderDiffs(); renderControls(); renderList();
+renderModes(); renderDiffs(); renderControls(); renderList();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
