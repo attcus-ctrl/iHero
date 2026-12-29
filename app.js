@@ -158,7 +158,12 @@ async function renderList(){
   artUrls.forEach(URL.revokeObjectURL); artUrls=[];
   const list=$('list'); list.textContent='';
   if (!songs.length) list.innerHTML='<div class="empty">No songs yet. Open Settings to import some.</div>';
+  let group=null;
   for (const s of songs){
+    if (sortBy==='artist' && (s.artist||'')!==group){
+      group=s.artist||'';
+      const h=document.createElement('h2'); h.className='artist'; h.textContent=group||'Unknown artist'; list.append(h);
+    }
     const row=document.createElement('div'); row.className='song';
     let art;
     if (s.art){ art=document.createElement('img'); art.src=URL.createObjectURL(s.art); artUrls.push(art.src); }
@@ -498,10 +503,11 @@ function resize(){
   W=innerWidth; H=innerHeight; cv.width=W*dpr; cv.height=H*dpr; c.setTransform(dpr,0,0,dpr,0,0);
   if (layout==='portrait'){
     /* HUD on top, highway in the middle, buttons below. The neck keeps the landscape proportions so notes don't look rushed */
-    const btnTop=G?$('padB').getBoundingClientRect().top:H*0.8, safeTop=$('pauseBtn').offsetTop||6;
-    const half=(W-8)/2.15, cx=4+half, hitY=btnTop-30;
-    const top=hitY-Math.min(half*1.9,hitY-safeTop-150);
-    V={cx,hitY,half,top,safeTop,horizon:(top-0.25*hitY)/0.75,left:0,right:W,n:LAYOUT[diff].length};
+    const btnTop=G?$('padB').getBoundingClientRect().top:H*0.8, safeTop=Math.max(6,$('pauseBtn').offsetTop-22);
+    const half=(W-8)/2.15, cx=4+half, hitY=btnTop-24;
+    const top=safeTop+HUD_H+22; /* highway runs right up to the panels */
+    const stretch=(hitY-top)/(half*1.9); /* a longer neck shows more time, so notes don't speed up */
+    V={cx,hitY,half,top,safeTop,stretch,horizon:(top-0.25*hitY)/0.75,left:0,right:W,n:LAYOUT[diff].length};
   } else {
     const inner=G?$('padL').getBoundingClientRect().right:W*0.15;
     const right=G?$('padR').getBoundingClientRect().left:W*0.85;
@@ -654,16 +660,15 @@ function streakPlate(x,y,w,h){
   const lit=G.streak>=30?10:G.streak%10, gap=(w-20)/10;
   for (let i=0;i<10;i++){ c.fillStyle=i<lit?multColor():'#26272d'; c.fillRect(x+10+i*gap,y+h-13,gap-2,6); }
 }
+const HUD_H=72;
 function drawTopHud(t){
-  const w=(W-18)/2, h=Math.max(66,Math.min(92,V.top-V.safeTop-70));
-  const y=Math.max(V.safeTop+40,V.top-h-44); /* sit just above the highway */
-  scorePlate(6,y,w,h); streakPlate(12+w,y,w,h);
-  /* song name and how far through it you are */
-  const by=y+h+10;
-  c.fillStyle='#26272d'; c.fillRect(8,by,W-16,5);
-  c.fillStyle='#19a8ff'; c.fillRect(8,by,(W-16)*Math.max(0,Math.min(1,t/G.length)),5);
-  if (V.top-by>26) text(G.song.name.slice(0,40),W/2,by+19,13,'#888c96');
+  const y=V.safeTop, w=(W-68)/2; /* pause button sits between the two plates */
+  scorePlate(6,y,w,HUD_H); streakPlate(W-6-w,y,w,HUD_H);
+  /* how far through the song you are */
+  c.fillStyle='#26272d'; c.fillRect(8,y+HUD_H+7,W-16,5);
+  c.fillStyle='#19a8ff'; c.fillRect(8,y+HUD_H+7,(W-16)*Math.max(0,Math.min(1,t/G.length)),5);
 }
+
 /* power bar: fixed to the highway's right rail, in the same perspective */
 function drawPowerBar(tall){
   const z0=0.06, z1=tall?0.42:0.38, u0=tall?1.015:1.02, u1=tall?1.075:1.085, len=z1-z0;
@@ -688,7 +693,7 @@ function drawPowerBar(tall){
 function frame(ts){
   if (!G||G.paused) return;
   const dt=Math.min(0.05,(ts-last)/1000||0.016); last=ts;
-  const t=now(), look=1.6/Number($('speed').value), active=LAYOUT[diff].length;
+  const t=now(), look=1.6/Number($('speed').value)*(V.stretch||1), active=LAYOUT[diff].length;
   slideRepeats(t);
   for (let i=G.head;i<G.notes.length;i++){
     const n=G.notes[i];
