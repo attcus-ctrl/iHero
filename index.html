@@ -60,19 +60,21 @@ select{background:#0b0b0d;border:2px solid #5c606a}
 input[type=range]{accent-color:#ffd90a}
 #pause,#results,#loading{background:#000e;font-family:var(--head)}
 .big{font:italic 900 46px var(--head);color:#ffd90a;text-shadow:0 0 14px #ff8a0a}
-#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:4px;height:calc(clamp(130px,25vh,230px) + env(safe-area-inset-bottom));padding:6px 4px max(6px,env(safe-area-inset-bottom));background:#000}
+#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:4px;height:calc(clamp(96px,12.5vh,110px) + max(6px,env(safe-area-inset-bottom)));padding:6px 4px max(6px,env(safe-area-inset-bottom));background:#000}
 body.portrait #padB{display:flex}
 #padB .pad{border-radius:12px;border:4px solid #cfd3da;background:radial-gradient(circle at 50% 35%,#fff8 0,var(--c) 45%,var(--c) 70%,#000a 130%),var(--c)}
 #padB .pad.down{border-color:#fff}
+.empty{padding:24px 8px;text-align:center;color:#888c96}
 </style>
 </head>
 <body>
 <div id="menu" class="screen on">
-  <div class="row"><h1>iHero <span class="hint">Build v0.4</span></h1>
+  <div class="row"><h1>iHero <span class="hint">Build v0.6</span></h1>
     <button id="openSettings">⚙ Settings</button>
   </div>
   <div class="stripe"></div>
   <div id="diffs"></div>
+  <div class="row">Sort by <button id="sortName">Song name</button><button id="sortArtist">Artist</button></div>
   <div id="list"></div>
 </div>
 <div id="settings" class="screen">

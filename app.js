@@ -148,45 +148,17 @@ async function getAsset(key){
   return id?tx(['assets'],'readonly',t=>t.objectStore('assets').get(id)).catch(()=>null):null;
 }
 
-/* ---------- practice song (generated, no files needed) ---------- */
-const DEMO={id:'__demo',name:'Practice Groove',artist:'Built in',demo:true};
-function demoCharts(){
-  const out={}, beat=0.5;
-  DIFFS.forEach((d,i)=>{
-    const notes=[], step=[2,1,0.5,0.5][i], max=[3,4,5,5][i];
-    for (let b=4,k=0;b<68;b+=step,k++){
-      const lane=[0,1,2,1,2,3,4,3,2,0,1,3][k%12]%max;
-      const long=k%16===7;
-      const lanes=i>1&&k%8===0?[lane,(lane+2)%max].sort():[lane];
-      notes.push({t:b*beat,lanes,end:long?(b+step*.9+0.4)*beat:0,sp:(b>=10&&b<16)?0:(b>=20&&b<28)?1:(b>=34&&b<42)?2:(b>=48&&b<56)?3:-1});
-      if (long) b+=step;
-    }
-    out[d]=notes;
-  });
-  return out;
-}
-function demoAudio(ctx){
-  const sr=ctx.sampleRate, buf=ctx.createBuffer(1,sr*36,sr), a=buf.getChannelData(0);
-  const bass=[110,110,146.8,130.8];
-  for (let b=0;b<70;b++){
-    const s=Math.floor(b*0.5*sr), f=bass[(b>>2)%4];
-    for (let i=0;i<sr*0.45&&s+i<a.length;i++){
-      const t=i/sr;
-      a[s+i]+=Math.sin(2*Math.PI*f*t)*Math.exp(-4*t)*0.25
-        +Math.sin(2*Math.PI*(b%2?190:60)*t)*Math.exp(-28*t)*0.5;
-    }
-  }
-  return buf;
-}
-
 /* ---------- menu ---------- */
 let artUrls=[];
 async function renderList(){
   const songs=await tx(['songs'],'readonly',t=>t.objectStore('songs').getAll()).catch(()=>[]);
-  songs.sort((a,b)=>a.name.localeCompare(b.name));
+  const byName=(a,b)=>a.name.localeCompare(b.name);
+  /* by artist: songs with no artist go last, each artist's songs stay alphabetical */
+  songs.sort(sortBy==='artist'?(a,b)=>(!a.artist-!b.artist)||a.artist.localeCompare(b.artist)||byName(a,b):byName);
   artUrls.forEach(URL.revokeObjectURL); artUrls=[];
   const list=$('list'); list.textContent='';
-  for (const s of [...songs,DEMO]){
+  if (!songs.length) list.innerHTML='<div class="empty">No songs yet. Open Settings to import some.</div>';
+  for (const s of songs){
     const row=document.createElement('div'); row.className='song';
     let art;
     if (s.art){ art=document.createElement('img'); art.src=URL.createObjectURL(s.art); artUrls.push(art.src); }
@@ -198,13 +170,18 @@ async function renderList(){
     info.append(n,sub);
     const play=document.createElement('button'); play.textContent='Play'; play.onclick=()=>start(s);
     row.append(art,info,play);
-    if (!s.demo){
-      const del=document.createElement('button'); del.textContent='✕';
-      del.onclick=async()=>{ if(confirm('Delete "'+s.name+'"?')){
-        await tx(['songs','files'],'readwrite',t=>{t.objectStore('songs').delete(s.id);t.objectStore('files').delete(s.id)}); renderList(); }};
-      row.append(del);
-    }
+    const del=document.createElement('button'); del.textContent='✕';
+    del.onclick=async()=>{ if(confirm('Delete "'+s.name+'"?')){
+      await tx(['songs','files'],'readwrite',t=>{t.objectStore('songs').delete(s.id);t.objectStore('files').delete(s.id)}); renderList(); }};
+    row.append(del);
     list.append(row);
+  }
+}
+let sortBy=store.get('sort','name');
+function renderSort(){
+  for (const [id,k] of [['sortName','name'],['sortArtist','artist']]){
+    $(id).className=k===sortBy?'sel':'';
+    $(id).onclick=()=>{sortBy=k;store.set('sort',k);renderSort();renderList()};
   }
 }
 function renderControls(){
@@ -348,8 +325,7 @@ async function start(song){
   show('loading'); $('loadText').textContent='Loading…';
   try{
     let mix, charts=song.charts, bg=null, video=null;
-    if (song.demo){ charts=demoCharts(); mix={back:demoAudio(ctx)}; }
-    else {
+    {
       const files=await tx(['files'],'readonly',t=>t.objectStore('files').get(song.id));
       mix=await loadAudio(files,song.audio);
       video=files.__video||null;
@@ -679,7 +655,8 @@ function streakPlate(x,y,w,h){
   for (let i=0;i<10;i++){ c.fillStyle=i<lit?multColor():'#26272d'; c.fillRect(x+10+i*gap,y+h-13,gap-2,6); }
 }
 function drawTopHud(t){
-  const y=V.safeTop+40, w=(W-18)/2, h=Math.max(66,Math.min(92,V.top-y-30));
+  const w=(W-18)/2, h=Math.max(66,Math.min(92,V.top-V.safeTop-70));
+  const y=Math.max(V.safeTop+40,V.top-h-44); /* sit just above the highway */
   scorePlate(6,y,w,h); streakPlate(12+w,y,w,h);
   /* song name and how far through it you are */
   const by=y+h+10;
@@ -800,5 +777,5 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 
-renderLayout(); renderModes(); renderDiffs(); renderControls(); renderList();
+renderLayout(); renderModes(); renderDiffs(); renderControls(); renderSort(); renderList();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
