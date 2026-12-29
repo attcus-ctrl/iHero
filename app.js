@@ -294,6 +294,16 @@ function syncVideo(t){
 
 /* ---------- game ---------- */
 const WINDOW=0.14;
+/* sliding: keep holding a colour and fast repeats of it hit by themselves */
+const REPEAT=0.35; /* longest gap in seconds between notes that still counts as a repeat */
+function slideRepeats(t){
+  for (let i=Math.max(1,G.head);i<G.notes.length&&G.notes[i].t<=t;i++){
+    const n=G.notes[i], p=G.notes[i-1], l=n.lanes[0];
+    if (n.state||G.chain!==p||n.lanes.length!==1||p.lanes.length!==1||l===7) continue;
+    if (p.lanes[0]!==l||n.t-p.t>REPEAT||!G.held[l]) continue;
+    G.autoAt[l]=t; complete(n,t);
+  }
+}
 let wake;
 async function start(song){
   /* must happen inside the tap for iOS to allow sound */
@@ -330,7 +340,7 @@ async function start(song){
     for (const n of notes) if(n.sp>=0) phrases[n.sp]=(phrases[n.sp]||0)+1;
     G={song,mix,bg,video:!!video,loop,highway,length,phrases,notes:notes.map(n=>({...n,state:0,got:new Set()})),
       fx:[],zap:9,head:0,score:0,streak:0,best:0,hit:0,meter:0,spOn:false,sustains:[],flash:[0,0,0,0,0],
-      base:notes.reduce((a,n)=>a+50*n.lanes.length,0),held:[0,0,0,0,0],tapAt:[-9,-9,-9,-9,-9],paused:false};
+      base:notes.reduce((a,n)=>a+50*n.lanes.length,0),held:[0,0,0,0,0],tapAt:[-9,-9,-9,-9,-9],chain:null,autoAt:[-9,-9,-9,-9,-9],paused:false};
     if (video) setVideo(video);
     spBtn.style.display='none'; buildPads(); show('game'); resize();
     playFrom(-2);
@@ -361,7 +371,7 @@ function missSound(){
 }
 function breakStreak(){ G.streak=0; guitarVol(0); missSound(); }
 function complete(n,t){
-  n.state=1; G.streak++; G.hit++; G.best=Math.max(G.best,G.streak);
+  n.state=1; G.chain=n; G.streak++; G.hit++; G.best=Math.max(G.best,G.streak);
   G.score+=50*n.lanes.length*mult(); guitarVol(1);
   for (const l of n.lanes) for (const i of l===7?[0,1,2,3,4].slice(0,LAYOUT[diff].length):[l]){
     G.flash[i]=1;
@@ -389,9 +399,13 @@ function press(lanes,penalize=true){
       used=true; complete(n,t); break;
     }
   }
-  if (!used && penalize && t>0) breakStreak(); /* stray tap */
+  if (!used && penalize && t>0 && !lanes.some(l=>t-G.autoAt[l]<WINDOW)) breakStreak(); /* stray tap */
 }
-function release(lane){ if(G) G.held[lane]=Math.max(0,G.held[lane]-1); }
+function release(lane){
+  if (!G) return;
+  G.held[lane]=Math.max(0,G.held[lane]-1);
+  if (!G.held[lane]&&G.chain?.lanes.includes(lane)) G.chain=null; /* lifting ends the slide */
+}
 
 /* ---------- touch pads ---------- */
 const touches=new Map();
@@ -455,7 +469,7 @@ addEventListener('keyup',e=>{ if(e.key in KEYS) release(KEYS[e.key]); });
 function pause(){
   if (!G||G.paused||!$('game').classList.contains('on')) return;
   G.pos=ctx.currentTime-G.t0; G.paused=true; stopAudio(); vid.pause();
-  G.held=[0,0,0,0,0]; touches.clear(); paintPads();
+  G.held=[0,0,0,0,0]; G.chain=null; touches.clear(); paintPads();
   show('game','pause');
 }
 $('pauseBtn').onclick=pause;
@@ -617,6 +631,7 @@ function frame(ts){
   if (!G||G.paused) return;
   const dt=Math.min(0.05,(ts-last)/1000||0.016); last=ts;
   const t=now(), look=1.6/Number($('speed').value), active=LAYOUT[diff].length;
+  slideRepeats(t);
   for (let i=G.head;i<G.notes.length;i++){
     const n=G.notes[i];
     if (n.t>t-WINDOW) break;
