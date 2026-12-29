@@ -15,6 +15,23 @@ const MODES={tap:'Regular',slide:'Hit + hold',hold:'Hold'};
 let mode=store.get('mode','slide'); if(!MODES[mode]) mode='slide';
 /* landscape: colour buttons on both sides. portrait: tap the circles at the bottom of the highway */
 let layout=store.get('layout','landscape')==='portrait'?'portrait':'landscape';
+/* portrait B: a diagonal band of buttons fanned around the bottom right corner, where the thumb comes from.
+   p = how far left of the right edge, q = how far up, both 0..1 of the button area. The band is LO<=p+q<=HI */
+let pstyle=store.get('pstyle','A')==='B'?'B':'A';
+const LO=0.68, HI=1.32;
+const slanted=()=>layout==='portrait'&&pstyle==='B';
+function clipSquare(pts){ /* keep a polygon inside p<=1 and q<=1 */
+  for (const k of [0,1]) pts=pts.flatMap((a,i)=>{
+    const b=pts[(i+1)%pts.length], out=a[k]<=1?[a]:[];
+    if ((a[k]<=1)!==(b[k]<=1)){ const f=(1-a[k])/(b[k]-a[k]); out.push([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]); }
+    return out;
+  });
+  return pts;
+}
+function slantShape(i,n){
+  const a0=i/n+(i?0.006:0), a1=(i+1)/n-(i<n-1?0.006:0), pt=(s,a)=>[s*(1-a),s*a];
+  return 'polygon('+clipSquare([pt(LO,a0),pt(LO,a1),pt(HI,a1),pt(HI,a0)]).map(([p,q])=>`${(1-p)*100}% ${(1-q)*100}%`).join(',')+')';
+}
 const padsFor=side=>controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
 
 /* ---------- storage ---------- */
@@ -217,7 +234,15 @@ function renderLayout(){
   }
   document.body.classList.toggle('portrait',layout==='portrait');
   $('rotateText').textContent=layout==='portrait'?'Turn your iPhone upright ↻':'Turn your iPhone sideways ↻';
+  $('styleRow').style.display=layout==='portrait'?'':'none';
   $('ctlRow').style.display=layout==='portrait'?'none':''; /* A B C only apply to the side buttons */
+}
+function renderStyle(){
+  for (const k of ['A','B']){
+    const b=$('style'+k); b.className=k===pstyle?'sel':'';
+    b.onclick=()=>{pstyle=k;store.set('pstyle',k);renderStyle()};
+  }
+  document.body.classList.toggle('slant',pstyle==='B');
 }
 function renderDiffs(){
   $('diffs').textContent='';
@@ -415,12 +440,26 @@ function buildPads(){
       const p=document.createElement('div'); p.className='pad'; p.dataset.lane=lane; p.style.setProperty('--c',COLORS[lane]);
       el.append(p);
     }
+    if (side==='B'){
+      const pads=[...el.children];
+      if (slanted()) pads.forEach((p,i)=>p.style.clipPath=slantShape(i,pads.length));
+    }
   }
 }
 /* A finger on or near the line between two buttons presses both.
    Buttons already held get extra room so a wobbling thumb doesn't drop them. */
 function lanesAt(x,y,prev){
   const found=[];
+  if (slanted()){
+    const r=$('padB').getBoundingClientRect(), p=(r.right-x)/r.width, q=(r.bottom-y)/r.height, s=p+q;
+    if (y<r.top-10 || s<LO-0.15 || s>HI+0.15) return found;
+    const pads=[...$('padB').children], at=q/s*pads.length;
+    pads.forEach((el,i)=>{
+      const slop=prev?.some(h=>h.p===el)?0.28:0.14; /* the line between two presses both */
+      if (at>=i-slop && at<=i+1+slop) found.push({p:el,lane:+el.dataset.lane});
+    });
+    return found;
+  }
   for (const p of document.querySelectorAll('.pad')){
     const r=p.getBoundingClientRect(), lane=+p.dataset.lane, side=p.parentElement.id;
     const held=prev?.some(h=>h.p===p);
@@ -473,11 +512,61 @@ const KEYS={a:0,s:1,d:2,f:3,g:4};
 addEventListener('keydown',e=>{ if(e.repeat||!G) return; if(e.key in KEYS) press(KEYS[e.key]); if(e.key===' ') activate(); });
 addEventListener('keyup',e=>{ if(e.key in KEYS) release(KEYS[e.key]); });
 
+/* ---------- Bluetooth controller (DualSense) ---------- */
+const BTN=['✕','○','□','△','L1','R1','L2','R2','Create','Options','L3','R3','D-pad up','D-pad down','D-pad left','D-pad right','PS','Touchpad'];
+const TARGETS=['Green','Red','Yellow','Blue','Orange','Star power'];
+const DEFAULT_MAP=[6,4,5,7,0,3]; /* L2 L1 R1 R2 ✕, star power on △ */
+let map=DEFAULT_MAP.slice();
+try{ const m=JSON.parse(store.get('padmap','')); if(Array.isArray(m)&&m.length===6) map=m; }catch{}
+let waiting=-1, wasDown=[], padHeld=new Map();
+function renderMap(){
+  const el=$('mapList'); el.textContent='';
+  TARGETS.forEach((name,i)=>{
+    const b=document.createElement('button'); b.className='map'+(waiting===i?' sel':'');
+    const dot=document.createElement('u'); dot.style.background=COLORS[i]||'#fff';
+    const label=document.createElement('span'); label.textContent=name;
+    const val=document.createElement('em'); val.textContent=waiting===i?'Press a button…':BTN[map[i]]||'Button '+map[i];
+    b.append(dot,label,val); b.onclick=()=>{waiting=waiting===i?-1:i;renderMap()};
+    el.append(b);
+  });
+}
+function assign(button){
+  const other=map.indexOf(button);
+  if (other>=0) map[other]=map[waiting]; /* swap, so two colours never share a button */
+  map[waiting]=button; waiting=-1; store.set('padmap',JSON.stringify(map)); renderMap();
+}
+function pollPad(){
+  const gp=[...(navigator.getGamepads?.()||[])].find(Boolean);
+  const status=gp?'Controller connected':'No controller yet. Pair it in iPhone Bluetooth settings, then press any button on it.';
+  if ($('padStatus').textContent!==status) $('padStatus').textContent=status;
+  const down=gp?gp.buttons.map(b=>b.pressed):[], lanes=[];
+  for (let i=0;i<Math.max(down.length,wasDown.length);i++){
+    if (!!down[i]===!!wasDown[i]) continue;
+    if (!down[i]){ /* let go */
+      const h=padHeld.get(i); padHeld.delete(i);
+      if (h && h.game===G && !G.paused) release(h.lane);
+    } else if (waiting>=0 && $('controller').classList.contains('on')){ if (i!==9) assign(i); }
+    else if (G && $('game').classList.contains('on')){
+      if (i===9){ G.paused?$('resume').click():pause(); continue; }
+      const t=map.indexOf(i);
+      if (t===5) activate();
+      else if (t>=0 && t<LAYOUT[diff].length && !G.paused){ lanes.push(t); padHeld.set(i,{lane:t,game:G}); }
+    }
+  }
+  wasDown=down;
+  if (lanes.length) press(lanes); /* buttons hit together count as one chord */
+  requestAnimationFrame(pollPad);
+}
+$('openController').onclick=()=>{waiting=-1;renderMap();show('controller')};
+$('closeController').onclick=()=>{waiting=-1;show('settings')};
+$('resetMap').onclick=()=>{map=DEFAULT_MAP.slice();waiting=-1;store.set('padmap',JSON.stringify(map));renderMap()};
+requestAnimationFrame(pollPad);
+
 /* ---------- pause / end ---------- */
 function pause(){
   if (!G||G.paused||!$('game').classList.contains('on')) return;
   G.pos=ctx.currentTime-G.t0; G.paused=true; stopAudio(); vid.pause();
-  G.held=[0,0,0,0,0]; G.chain=null; touches.clear(); paintPads();
+  G.held=[0,0,0,0,0]; G.chain=null; padHeld.clear(); touches.clear(); paintPads();
   show('game','pause');
 }
 $('pauseBtn').onclick=pause;
@@ -508,8 +597,8 @@ function resize(){
     /* HUD on top, highway in the middle, buttons below. The neck keeps the landscape proportions so notes don't look rushed */
     const btnTop=G?$('padB').getBoundingClientRect().top:H*0.8, safeTop=Math.max(6,$('pauseBtn').offsetTop-22);
     const half=(W-10)/2, cx=W/2;
-    const barY=btnTop-28, hitY=barY-24; /* the power bar lives between the highway and the buttons */
-    const top=safeTop+HUD_H+8;
+    const barY=btnTop-28, hitY=barY-24, B=pstyle==='B'; /* the power bar lives between the highway and the buttons */
+    const top=B?4:safeTop+HUD_H+8; /* layout B has no top bar, so the neck reaches the top */
     const stretch=(hitY-top)/(Math.min(W*0.45,H*0.3)*1.9); /* a longer neck shows more time, so notes don't speed up */
     const k=1; /* gentle slant: the far end is half as wide as the near end */
     V={cx,hitY,half,top,safeTop,stretch,k,barY,horizon:(top-hitY/(1+k))/(1-1/(1+k)),left:0,right:W,n:LAYOUT[diff].length};
@@ -666,18 +755,24 @@ function streakPlate(x,y,w,h){
   for (let i=0;i<10;i++){ c.fillStyle=i<lit?multColor():'#26272d'; c.fillRect(x+10+i*gap,y+h-13,gap-2,6); }
 }
 const HUD_H=72;
-function drawTopHud(t){
+function drawTopHud(){
   const y=V.safeTop, w=(W-68)/2; /* pause button sits between the two plates */
   scorePlate(6,y,w,HUD_H); streakPlate(W-6-w,y,w,HUD_H);
 }
 
 /* power bar: fixed to the highway's right rail, in the same perspective */
+/* fill the current path like the iHero title: white with a blue glow */
+function logoGlow(full){
+  c.save(); c.shadowColor='#19a8ff'; c.fillStyle='#f4fbff';
+  c.shadowBlur=full?28:14; c.fill(); c.shadowBlur=full?14:8; c.fill(); /* twice for a richer halo */
+  c.restore();
+}
 function drawPowerBar(tall){
   if (tall) return drawFlatPowerBar();
   const z0=0.06, z1=0.38, u0=1.02, u1=1.085, len=z1-z0;
   const full=ready();
   quad(u0,u1,z0,z1); c.fillStyle='#05050fee'; c.fill(); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
-  if (G.meter>0){ quad(u0+0.01,u1-0.01,z0,z0+len*G.meter); c.fillStyle=G.spOn?'#8ff':full?'#3df':'#1668d0'; c.fill(); }
+  if (G.meter>0){ quad(u0+0.01,u1-0.01,z0,z0+len*G.meter); logoGlow(full); }
   for (const q of [0.25,0.5,0.75]){ const z=z0+len*q; c.beginPath(); c.moveTo(xAt(u0,z),yAt(z)); c.lineTo(xAt(u1,z),yAt(z)); c.stroke(); }
   V.bar={x0:xAt(u0,z1),x1:xAt(u1,z0),y0:yAt(z1),y1:yAt(z0)};
   if (!full) return;
@@ -685,7 +780,7 @@ function drawPowerBar(tall){
   const mid=(u0+u1)/2;
   c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=18;
   quad(u0,u1,z0,z1); c.strokeStyle='#bff4ff'; c.lineWidth=2+Math.random()*2; c.stroke();
-  for (const u of [u0,mid,u1]) bolt(xAt(u,z0),yAt(z0),xAt(u,z1),yAt(z1),14,1.4);
+  for (const u of [u0,u1]) bolt(xAt(u,z0),yAt(z0),xAt(u,z1),yAt(z1),14,1.4);
   for (let i=0;i<3;i++){
     const z=z0+Math.random()*len, x=xAt(mid,z), y=yAt(z), dx=(Math.random()<.5?-1:1)*(12+Math.random()*18);
     bolt(x,y,x+dx,y+(Math.random()-.5)*30,10,1);
@@ -693,17 +788,40 @@ function drawPowerBar(tall){
   c.restore();
 }
 
+/* layout B: score and streak fill the two corners the slanted buttons leave, edge to edge */
+function wedge(pts){
+  c.beginPath(); pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y)); c.closePath();
+  c.fillStyle='#0b0b0f'; c.fill(); c.strokeStyle='#5c606a'; c.lineWidth=2; c.stroke();
+}
+function drawCornerHud(){
+  const r=$('padB').getBoundingClientRect(), y0=r.top, A=r.height, y1=r.bottom;
+  c.fillStyle='#000'; c.fillRect(0,y0,W,A); /* hide the neck behind the buttons */
+  wedge([[0,y0],[W*(2-HI),y0],[0,y0+A*(2-HI)]]);
+  text('SCORE',12,y0+20,12,'#888c96','left');
+  text(Math.round(G.score),12,y0+48,28,'#fff','left');
+  text('★'.repeat(stars())+'☆'.repeat(5-stars()),12,y0+72,17,'#ffd90a','left');
+  const mx=W*0.34, my=y0+34, col=multColor();
+  c.beginPath(); c.arc(mx,my,19,0,7); c.strokeStyle=col; c.lineWidth=3; c.stroke();
+  text(mult()+'x',mx,my+6,18,col);
+  wedge([[W,y1],[W*(1-LO),y1],[W,y1-A*LO]]);
+  const base=y1-Math.max(10,parseFloat(getComputedStyle($('padB')).paddingBottom)||0);
+  text('NOTE STREAK',W-12,base-52,12,'#888c96','right');
+  text(G.streak,W-12,base-18,34,'#fff','right');
+  const lit=G.streak>=30?10:G.streak%10;
+  for (let i=0;i<10;i++){ c.fillStyle=i<lit?multColor():'#26272d'; c.fillRect(W-112+i*10,base-10,8,6); }
+}
+
 /* portrait: fills left to right across the screen, under the highway */
 function drawFlatPowerBar(){
   const x=8, y=V.barY, w=W-16, h=18, full=ready();
   c.beginPath(); c.roundRect(x,y,w,h,9); c.fillStyle='#05050f'; c.fill();
-  if (G.meter>0){ c.save(); c.clip(); c.fillStyle=G.spOn?'#8ff':full?'#3df':'#1668d0'; c.fillRect(x,y,w*G.meter,h); c.restore(); }
+  if (G.meter>0){ c.beginPath(); c.roundRect(x,y,Math.max(h,w*G.meter),h,9); logoGlow(full); c.beginPath(); c.roundRect(x,y,w,h,9); }
   c.beginPath(); c.roundRect(x,y,w,h,9); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
   for (const q of [0.25,0.5,0.75]){ c.beginPath(); c.moveTo(x+w*q,y); c.lineTo(x+w*q,y+h); c.stroke(); }
   V.bar={x0:x,x1:x+w,y0:y,y1:y+h-12}; /* short reach downwards so thumbs on the buttons don't set it off */
   if (!full) return;
   c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=18;
-  for (const yy of [y,y+h/2,y+h]) bolt(x,yy,x+w,yy,12,1.4);
+  for (const yy of [y,y+h]) bolt(x,yy,x+w,yy,12,1.4);
   for (let i=0;i<5;i++){
     const bx=x+Math.random()*w, up=Math.random()<.5;
     bolt(bx,up?y:y+h,bx+(Math.random()-.5)*30,up?y-8-Math.random()*12:y+h+4+Math.random()*6,8,1);
@@ -791,7 +909,8 @@ function frame(ts){
   if (G.spOn) drawLightning(dt);
   /* HUD */
   const tall=layout==='portrait';
-  if (tall) drawTopHud(t);
+  if (slanted()) drawCornerHud();
+  else if (tall) drawTopHud();
   else {
     const pw=Math.max(120,Math.min(210,(V.cx-V.half*0.5)-V.left-10));
     scorePlate(V.left+6,8,pw,66); streakPlate(V.right-pw-6,8,pw,66);
@@ -803,5 +922,5 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 
-renderLayout(); renderModes(); renderDiffs(); renderControls(); renderSort(); renderList();
+renderLayout(); renderStyle(); renderModes(); renderDiffs(); renderControls(); renderSort(); renderList();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
