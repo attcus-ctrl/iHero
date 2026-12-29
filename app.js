@@ -8,8 +8,9 @@ const store={get:(k,d)=>{try{return localStorage.getItem('ih_'+k)??d}catch{retur
 let diff=store.get('diff','easy');
 /* A: every colour on both sides. B: colours split between the two thumbs. */
 const SPLIT={easy:{L:[0,1,2],R:[0,1,2]},medium:{L:[0,1],R:[2,3]},hard:{L:[0,1,2],R:[2,3,4]},expert:{L:[0,1,2],R:[2,3,4]}};
+SPLIT.C={easy:{L:[0,1,2],R:[0,1,2]},medium:{L:[0,2],R:[1,3]},hard:{L:[0,2,4],R:[1,3,4]},expert:{L:[0,2,4],R:[1,3,4]}};
 let controls=store.get('controls','A');
-const padsFor=side=>controls==='B'?SPLIT[diff][side]:LAYOUT[diff];
+const padsFor=side=>controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
 
 /* ---------- storage ---------- */
 let dbp;
@@ -200,7 +201,7 @@ async function renderList(){
   }
 }
 function renderControls(){
-  for (const k of ['A','B']){
+  for (const k of ['A','B','C']){
     const b=$('ctl'+k); b.className=k===controls?'sel':'';
     b.onclick=()=>{controls=k;store.set('controls',k);renderControls()};
   }
