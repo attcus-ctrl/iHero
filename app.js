@@ -1200,7 +1200,7 @@ function renderFind(){
   if (!findGame){
     for (const s of SETLISTS){
       const d=el('details'); d.append(el('summary',s.series));
-      for (const g of s.games){ const b=el('button',g.name+(g.noDlc?'':' + DLC')); b.onclick=()=>{findGame=g;renderFind()}; d.append(b); }
+      for (const g of s.games){ const b=el('button',g.name+(g.noDlc?'':' + DLC')+(g.main?'':' (coming soon)')); b.onclick=()=>{findGame=g;renderFind()}; d.append(b); }
       body.append(d);
     }
     return;
