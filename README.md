@@ -30,6 +30,9 @@ Pair the DualSense in iPhone Bluetooth settings, open iHero, then press any butt
 Menus: D-pad or left stick move, Cross select, Circle back, right stick scroll, L1/R1 difficulty, Square sort, Triangle settings.
 Buttons for playing can be changed in Settings > Map PS5 controller. Importing files and deleting still need a tap.
 
+## Controller mode
+Settings > Controller mode > On hides the color buttons and gives the highway the screen, in portrait or landscape (choose under Screen). Play with a paired controller. Tap the power bar or press its button to activate star power.
+
 ## Highway and background
 Settings > "Highway & background". Highways: Clone Hero style PNG/JPG images. Backgrounds: PNG/JPG or MP4 video.
 

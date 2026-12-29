@@ -27,10 +27,10 @@ h1{font-size:22px;margin-right:auto;color:#ffd91f}
 input[type=file]{display:none}select{font:inherit;color:#fff;background:#1c1a4a;border:1px solid #4a47a8;border-radius:10px;padding:8px;max-width:45%}#settings,#controller,#looks{overflow-y:auto;touch-action:pan-y}#controller>*{flex-shrink:0}#settings>*{flex-shrink:0}b{min-width:90px}input[type=range]{width:110px}
 #bgVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
 #stage{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-.pads{position:absolute;top:8px;bottom:max(10px,env(safe-area-inset-bottom));width:15.5%;min-width:96px;display:flex;flex-direction:column;gap:4px}
+.pads{position:absolute;top:8px;bottom:max(10px,env(safe-area-inset-bottom));width:15.5%;min-width:96px;display:flex;flex-direction:column;gap:3px;background:#000}
 #padL{left:max(8px,env(safe-area-inset-left))}#padR{right:max(8px,env(safe-area-inset-right))}
-.pad{flex:1;border-radius:14px 14px 42% 42%/14px 14px 30% 30%;background:linear-gradient(#fff7,#fff0 28%,#0000 65%,#0006),var(--c);box-shadow:inset 0 2px 0 #fff9,inset 0 -9px 0 #0005,0 0 10px var(--c);touch-action:none}
-.pad.down{filter:brightness(1.5);transform:translateY(3px) scale(.97);box-shadow:inset 0 2px 0 #fff9,inset 0 -3px 0 #0005,0 0 18px var(--c)}
+.pad{flex:1;background:linear-gradient(150deg,#fff5,#0000 45%,#0006),var(--c);touch-action:none}
+.pad.down{filter:brightness(1.6)}
 #pauseBtn{position:absolute;top:max(6px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:3px 12px;opacity:.75;z-index:2}
 #rotate{position:fixed;inset:0;z-index:20;background:#05041a;display:none;align-items:center;justify-content:center;text-align:center;font-size:20px}
 #rotate{flex-direction:column;gap:14px}
@@ -60,7 +60,7 @@ select{background:#0b0b0d;border:2px solid #5c606a}
 input[type=range]{accent-color:#ffd90a}
 #pause,#results,#loading{background:#000e;font-family:var(--head)}
 .big{font:italic 900 46px var(--head);color:#ffd90a;text-shadow:0 0 14px #ff8a0a}
-#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:4px;height:calc(clamp(96px,12.5vh,110px) + max(6px,env(safe-area-inset-bottom)));padding:6px 4px max(6px,env(safe-area-inset-bottom));background:#000}
+#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:3px;height:calc(clamp(96px,12.5vh,110px) + max(6px,env(safe-area-inset-bottom)));padding:6px 4px max(6px,env(safe-area-inset-bottom));background:#000}
 body.portrait #padB{display:flex}
 .empty{padding:24px 8px;text-align:center;color:#888c96}
 body.portrait #pauseBtn{top:calc(max(6px,env(safe-area-inset-top)) + 22px)}
@@ -70,9 +70,10 @@ body.portrait #pauseBtn{top:calc(max(6px,env(safe-area-inset-top)) + 22px)}
 button.map{display:flex;align-items:center;gap:12px;text-align:left;padding:12px}
 .map u{width:22px;height:22px;border-radius:50%}.map span{flex:1}.map em{font-style:normal}
 body.portrait.slant #padB{display:block;height:calc(clamp(210px,30vh,280px) + env(safe-area-inset-bottom));padding:0 0 env(safe-area-inset-bottom);background:none}
-body.portrait.slant #padB .pad{position:absolute;inset:0;border-radius:0;box-shadow:none;background:radial-gradient(circle at 100% 100%,#0007 30%,#fff5 55%,#0000 70%,#0006),var(--c)}
-body.portrait.slant #padB .pad.down{transform:none;filter:brightness(1.6)}
+body.portrait.slant #padB .pad{position:absolute;inset:0;background:radial-gradient(circle at 100% 100%,#0007 30%,#fff5 55%,#0000 70%,#0006),var(--c)}
 body.portrait.slant #pauseBtn{left:36px;top:max(6px,env(safe-area-inset-top))}
+body.padless #padL,body.padless #padR,body.padless #padB{display:none}
+#safe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .gpfocus{outline:3px solid #19a8ff!important;outline-offset:2px;box-shadow:0 0 16px #19a8ff,inset 0 0 8px #19a8ff66!important}
 #toast{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:7px 14px;border-radius:20px;background:#0b0b0df0;border:1px solid #19a8ff;font-size:13px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
 #toast.on{opacity:1}
@@ -80,7 +81,7 @@ body.portrait.slant #pauseBtn{left:36px;top:max(6px,env(safe-area-inset-top))}
 </head>
 <body>
 <div id="menu" class="screen on">
-  <div class="row"><h1>iHero <span class="hint">Build v0.13</span></h1>
+  <div class="row"><h1>iHero <span class="hint">Build v0.14</span></h1>
     <button id="openSettings">⚙ Settings</button>
   </div>
   <div class="stripe"></div>
@@ -91,6 +92,8 @@ body.portrait.slant #pauseBtn{left:36px;top:max(6px,env(safe-area-inset-top))}
 <div id="settings" class="screen">
   <div class="row"><h1>Settings</h1><button id="closeSettings">Done</button></div>
   <div class="row"><b>Screen</b><div class="row" id="layouts"></div></div>
+  <div class="row"><b>Controller mode</b><button id="padlessOff">Off</button><button id="padlessOn">On</button></div>
+  <div class="hint" id="padlessHint">No color buttons on screen. Play with a paired controller, in portrait or landscape.</div>
   <div class="row" id="styleRow"><b>Buttons</b><button id="styleA">Layout A</button><button id="styleB">Layout B</button></div>
   <div class="row"><b>Hit mode</b><div class="row" id="modes"></div></div>
   <div class="row" id="ctlRow"><b>Controls</b><button id="ctlA">A</button><button id="ctlB">B</button><button id="ctlC">C</button></div>
@@ -130,6 +133,7 @@ body.portrait.slant #pauseBtn{left:36px;top:max(6px,env(safe-area-inset-top))}
 <div id="pause" class="screen"><div class="big">Paused</div><div class="row"><button id="resume">Resume</button><button id="restart">Restart</button><button id="quit">Quit</button></div></div>
 <div id="results" class="screen"><div id="resText"></div><div class="row"><button id="again">Play again</button><button id="back">Songs</button></div></div>
 <div id="rotate"><div id="rotateText"></div><button id="rotateQuit">Back to songs</button></div>
+<div id="safe"></div>
 <div id="toast" role="status"></div>
 <script src="parse.js"></script>
 <script src="app.js"></script>

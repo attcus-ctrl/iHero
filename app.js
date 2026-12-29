@@ -18,8 +18,9 @@ let layout=store.get('layout','landscape')==='portrait'?'portrait':'landscape';
 /* portrait B: a diagonal band of buttons fanned around the bottom right corner, where the thumb comes from.
    p = how far left of the right edge, q = how far up, both 0..1 of the button area. The band is LO<=p+q<=HI */
 let pstyle=store.get('pstyle','A')==='B'?'B':'A';
-const LO=0.68, HI=1.32;
-const slanted=()=>layout==='portrait'&&pstyle==='B';
+/* controller mode: no colour buttons on screen, the highway gets the room */
+let padless=store.get('padless','0')==='1';
+const slanted=()=>!padless&&layout==='portrait'&&pstyle==='B';
 /* Coordinates: X from the left of the button area, Y up from its bottom. */
 function clipHalf(pts,f){ /* keep the part of a polygon where f(point)>=0 */
   return pts.flatMap((a,i)=>{
@@ -29,24 +30,30 @@ function clipHalf(pts,f){ /* keep the part of a polygon where f(point)>=0 */
   });
 }
 const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1]},0))/2;
-/* cut the band straight across, at the places that give each of the n colours an equal area */
+/* The band runs from the bottom left corner to the top right corner. It is cut straight across so the
+   middle colours get equal shares; the two end colours, which fill the corners, get a little less. */
+const END_SHARE=0.8;
 function slantCuts(w,h,n){
-  const D=Math.hypot(w,h), along=([x,y])=>(x*w+y*h)/D, s=([x,y])=>(w-x)/w+y/h;
+  const D=Math.hypot(w,h), T=Math.max(88,Math.min(110,h*0.395));
+  const along=([x,y])=>(x*w+y*h)/D, off=([x,y])=>(y*w-x*h)/D; /* distance along and away from the diagonal */
   let band=[[0,0],[w,0],[w,h],[0,h]];
-  band=clipHalf(clipHalf(band,p=>s(p)-LO),p=>HI-s(p));
-  const before=u=>clipHalf(band,p=>u-along(p)), total=area(band), cuts=[0];
+  band=clipHalf(clipHalf(band,p=>off(p)+T/2),p=>T/2-off(p));
+  const before=u=>clipHalf(band,p=>u-along(p)), total=area(band);
+  const share=Array.from({length:n},(_,i)=>i===0||i===n-1?END_SHARE:1), sum=share.reduce((a,b)=>a+b);
+  const cuts=[0]; let done=0;
   for (let i=1;i<n;i++){
+    done+=share[i-1];
     let lo=0, hi=D;
-    for (let k=0;k<30;k++){ const m=(lo+hi)/2; if (area(before(m))<total*i/n) lo=m; else hi=m; }
+    for (let k=0;k<30;k++){ const m=(lo+hi)/2; if (area(before(m))<total*done/sum) lo=m; else hi=m; }
     cuts.push(lo);
   }
   cuts.push(D);
-  return {band,cuts,along,s};
+  return {band,cuts,along,off,T};
 }
 let slant=null;
 function shapeSlant(){
   const el=$('padB'), r=el.getBoundingClientRect(), pads=[...el.children];
-  if (!slanted()||!pads.length||!r.width) return;
+  if (!slanted()||!pads.length||!r.width){ pads.forEach(p=>p.style.clipPath=''); return; }
   slant=slantCuts(r.width,r.height,pads.length);
   pads.forEach((p,i)=>{
     const a=slant.cuts[i]+(i?1.5:0), b=slant.cuts[i+1]-(i<pads.length-1?1.5:0);
@@ -256,15 +263,25 @@ function renderLayout(){
   }
   document.body.classList.toggle('portrait',layout==='portrait');
   $('rotateText').textContent=layout==='portrait'?'Turn your iPhone upright ↻':'Turn your iPhone sideways ↻';
-  $('styleRow').style.display=layout==='portrait'?'':'none';
-  $('ctlRow').style.display=layout==='portrait'?'none':''; /* A B C only apply to the side buttons */
+  renderPadless();
+}
+function renderPadless(){
+  for (const [id,v] of [['padlessOff',false],['padlessOn',true]]){
+    $(id).className=v===padless?'sel':'';
+    $(id).onclick=()=>{padless=v;store.set('padless',v?'1':'0');renderPadless()};
+  }
+  document.body.classList.toggle('padless',padless);
+  document.body.classList.toggle('slant',pstyle==='B'&&!padless);
+  $('padlessHint').style.display=padless?'':'none';
+  $('styleRow').style.display=!padless&&layout==='portrait'?'':'none';
+  $('ctlRow').style.display=!padless&&layout==='landscape'?'':'none'; /* A B C only apply to the side buttons */
 }
 function renderStyle(){
   for (const k of ['A','B']){
     const b=$('style'+k); b.className=k===pstyle?'sel':'';
     b.onclick=()=>{pstyle=k;store.set('pstyle',k);renderStyle()};
   }
-  document.body.classList.toggle('slant',pstyle==='B');
+  document.body.classList.toggle('slant',pstyle==='B'&&!padless);
 }
 function renderDiffs(){
   $('diffs').textContent='';
@@ -419,6 +436,7 @@ async function start(song){
     if (video) setVideo(video);
     buildPads(); show('game'); resize();
     playFrom(-2);
+    if (padless && !activePad()) toast('Controller mode: press a button on your controller');
     navigator.wakeLock?.request('screen').then(w=>wake=w).catch(()=>{});
     requestAnimationFrame(frame);
   }catch(e){ alert(e.message||e); show('menu'); }
@@ -468,7 +486,7 @@ function buildPads(){
   touches.clear();
   for (const side of ['L','R','B']){
     const el=$('pad'+side); el.textContent='';
-    if ((side==='B')!==(layout==='portrait')) continue;
+    if (padless || (side==='B')!==(layout==='portrait')) continue;
     for (const lane of side==='B'?LAYOUT[diff]:padsFor(side)){
       const p=document.createElement('div'); p.className='pad'; p.dataset.lane=lane; p.style.setProperty('--c',COLORS[lane]);
       el.append(p);
@@ -482,12 +500,12 @@ function lanesAt(x,y,prev){
   if (slanted()){
     const r=$('padB').getBoundingClientRect(), pt=[x-r.left,r.bottom-y];
     if (!slant || y<r.top-10) return found;
-    const s=slant.s(pt), u=slant.along(pt);
-    if (s<LO-0.15 || s>HI+0.15) return found;
+    const u=slant.along(pt), cuts=slant.cuts;
+    if (Math.abs(slant.off(pt))>slant.T/2+28) return found;
+    const size=(cuts.at(-2)-cuts[1])/(cuts.length-3);
     [...$('padB').children].forEach((el,i)=>{
-      const a=slant.cuts[i], b=slant.cuts[i+1];
-      const slop=(b-a)*(prev?.some(h=>h.p===el)?0.28:0.14); /* the line between two presses both */
-      if (u>=a-slop && u<=b+slop) found.push({p:el,lane:+el.dataset.lane});
+      const slop=size*(prev?.some(h=>h.p===el)?0.28:0.14); /* the line between two presses both */
+      if (u>=cuts[i]-slop && u<=cuts[i+1]+slop) found.push({p:el,lane:+el.dataset.lane});
     });
     return found;
   }
@@ -734,7 +752,18 @@ function resize(){
   shapeSlant();
   const dpr=Math.min(devicePixelRatio||1,2);
   W=innerWidth; H=innerHeight; cv.width=W*dpr; cv.height=H*dpr; c.setTransform(dpr,0,0,dpr,0,0);
-  if (layout==='portrait'){
+  const cs=getComputedStyle($('safe')), safe=k=>parseFloat(cs['padding'+k])||0;
+  if (padless && layout==='portrait'){
+    /* score and streak on top, the neck fills everything down to the power bar at the very bottom */
+    const safeTop=Math.max(6,safe('Top')), half=(W-10)/2, barY=H-Math.max(10,safe('Bottom'))-18;
+    const hitY=barY-half*0.16*0.42-22, top=safeTop+HUD_H+8;
+    V={cx:W/2,hitY,half,top,safeTop,stretch:(hitY-top)/(Math.min(W*0.45,H*0.3)*1.9),k:1,barY,
+      horizon:(top-hitY/2)*2,left:0,right:W,n:LAYOUT[diff].length};
+  } else if (padless){
+    const left=Math.max(8,safe('Left')), right=W-Math.max(8,safe('Right'));
+    const hitY=H*0.86, top=H*0.04, half=Math.min((right-left)*0.32,H*0.7);
+    V={cx:W/2,hitY,half,top,horizon:(top-0.25*hitY)/0.75,left,right,n:5};
+  } else if (layout==='portrait'){
     /* HUD on top, highway in the middle, buttons below. The neck keeps the landscape proportions so notes don't look rushed */
     const btnTop=G?$('padB').getBoundingClientRect().top:H*0.8, safeTop=Math.max(6,$('pauseBtn').offsetTop-22);
     const half=(W-10)/2, cx=W/2;
@@ -910,7 +939,7 @@ function logoGlow(full){
 }
 function drawPowerBar(tall){
   if (tall) return drawFlatPowerBar();
-  const z0=0.06, z1=0.38, u0=1.02, u1=1.085, len=z1-z0;
+  const z0=0.06, z1=padless?0.3:0.38, u0=1.02, u1=1.085, len=z1-z0;
   const full=ready();
   quad(u0,u1,z0,z1); c.fillStyle='#05050fee'; c.fill(); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
   if (G.meter>0){ quad(u0+0.01,u1-0.01,z0,z0+len*G.meter); logoGlow(full); }
@@ -944,7 +973,7 @@ function drawFlatPowerBar(){
   if (G.meter>0){ c.beginPath(); c.roundRect(x,y,Math.max(h,w*G.meter),h,9); logoGlow(full); c.beginPath(); c.roundRect(x,y,w,h,9); }
   c.beginPath(); c.roundRect(x,y,w,h,9); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
   for (const q of [0.25,0.5,0.75]){ c.beginPath(); c.moveTo(x+w*q,y); c.lineTo(x+w*q,y+h); c.stroke(); }
-  V.bar={x0:x,x1:x+w,y0:y,y1:y+h-12}; /* short reach downwards so thumbs on the buttons don't set it off */
+  V.bar={x0:x,x1:x+w,y0:y,y1:padless?H:y+h-12}; /* short reach downwards so thumbs on the buttons don't set it off */
   if (!full) return;
   c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=18;
   for (const yy of [y,y+h]) bolt(x,yy,x+w,yy,12,1.4);
@@ -1037,6 +1066,10 @@ function frame(ts){
   const tall=layout==='portrait';
   if (slanted()) drawCornerHud();
   else if (tall) drawTopHud();
+  else if (padless){
+    const pw=Math.min(180,V.cx-V.half*0.45-V.left-10), y=H*0.24;
+    scorePlate(V.left,y,pw,66); streakPlate(V.right-pw,y,pw,66);
+  }
   else {
     const pw=Math.max(120,Math.min(210,(V.cx-V.half*0.5)-V.left-10));
     scorePlate(V.left+6,8,pw,66); streakPlate(V.right-pw-6,8,pw,66);
