@@ -38,44 +38,47 @@ input[type=file]{display:none}select{font:inherit;color:#fff;background:#1c1a4a;
 @media (orientation:landscape){body.playing.portrait #rotate{display:flex}}
 body.portrait .pads{display:none}
 .big{font-size:40px;color:#ffd91f}
-/* "live gig" theme: brick-red stage, road-case hardware, a taped-up setlist */
-:root{--ink:#1b1512;--paper:#efe3c6;--red:#c8261d;--amber:#ffb000;--metal:#b9bec4;--head:"Avenir Next Condensed","AvenirNextCondensed-Heavy",Impact,sans-serif}
-html,body{background:#170b09}
-#menu,#settings,#looks{background:radial-gradient(120% 60% at 50% 0,#8a2a14 0,#3a120c 45%,#140a08 100%)}
-h1{font:italic 900 34px var(--head);color:var(--paper);text-shadow:3px 3px 0 var(--red),5px 5px 0 #000}
-h1 .hint{font-style:normal;text-shadow:none;color:var(--amber)}
-button,.btn{font:800 16px var(--head);color:var(--paper);background:linear-gradient(#3a3532,#171412);border:2px solid var(--metal);border-radius:5px;box-shadow:0 3px 0 #000,inset 0 1px 0 #fff3}
-button:active,.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #000}
-button.sel{background:linear-gradient(#ffc938,#e08a00);border-color:#fff1c4;color:var(--ink)}
-b{font:800 18px var(--head);color:var(--amber)}
-#list{background:var(--paper);color:var(--ink);border-radius:3px;padding:6px 10px;box-shadow:0 6px 18px #000a;border-top:10px solid var(--metal)}
-.song{border-bottom:2px dashed #1b151244}
-.song .info div{font:700 18px "Marker Felt",var(--head)}
-.song small{color:#6b5a48}
-.song img,.song .noart{background:var(--ink);border-radius:2px;border:2px solid var(--ink)}
-.song button{background:linear-gradient(#e23a2c,#9c1610);border-color:var(--ink)}
-.hint{color:#e8c9a0}
-select{color:var(--paper);background:#24201d;border:2px solid var(--metal);border-radius:5px}
-input[type=range]{accent-color:var(--amber)}
-#pause,#results,#loading{background:#140a08e8;font-family:var(--head)}
-.big{font:italic 900 44px var(--head);color:var(--amber);text-shadow:3px 3px 0 var(--red),5px 5px 0 #000}
-#resText{background:var(--paper);color:var(--ink);padding:12px 26px;border-top:10px solid var(--metal);font-size:18px;box-shadow:0 6px 18px #000a}
-.pad{border-radius:8px;border:4px solid var(--metal)}
-#rotate{background:#170b09;font-family:var(--head)}
+/* black AMOLED arcade-rock theme */
+:root{--head:"Avenir Next Condensed","AvenirNextCondensed-Heavy",Impact,sans-serif}
+html,body,#menu,#settings,#looks,#rotate{background:#000}
+h1{font:italic 900 36px var(--head);color:#fff;text-shadow:0 0 10px #19a8ff,0 0 22px #19a8ff88}
+h1 .hint{font-style:normal;text-shadow:none;color:#888}
+button,.btn{font:800 16px var(--head);color:#fff;background:#0b0b0d;border:2px solid #5c606a;border-radius:8px}
+button.sel{background:#1c1800;border-color:#ffd90a;color:#ffd90a;box-shadow:0 0 10px #ffd90a88,inset 0 0 10px #ffd90a33}
+b{font:800 18px var(--head);color:#9aa0ad}
+.stripe{height:4px;flex-shrink:0;background:linear-gradient(90deg,#17e81e 0 20%,#ff1a24 0 40%,#ffd90a 0 60%,#1289ff 0 80%,#ff8a0a 0);box-shadow:0 0 12px #fff5}
+#diffs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#diffs button{padding:7px 2px}
+#diffs i{display:flex;justify-content:center;gap:3px;margin-top:3px}
+#diffs u{width:7px;height:7px;border-radius:50%}
+.song{gap:12px;margin-bottom:6px;border:1px solid #26272d;border-radius:8px;background:#08080a}
+.song .info div{font:800 19px var(--head)}
+.song small{color:#888c96}
+.song img,.song .noart{background:#15161a}
+.song button{border-color:#17e81e;color:#17e81e;box-shadow:0 0 8px #17e81e66}
+select{background:#0b0b0d;border:2px solid #5c606a}
+input[type=range]{accent-color:#ffd90a}
+#pause,#results,#loading{background:#000e;font-family:var(--head)}
+.big{font:italic 900 46px var(--head);color:#ffd90a;text-shadow:0 0 14px #ff8a0a}
+#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:4px;height:calc(clamp(130px,25vh,230px) + env(safe-area-inset-bottom));padding:6px 4px max(6px,env(safe-area-inset-bottom));background:#000}
+body.portrait #padB{display:flex}
+#padB .pad{border-radius:12px;border:4px solid #cfd3da;background:radial-gradient(circle at 50% 35%,#fff8 0,var(--c) 45%,var(--c) 70%,#000a 130%),var(--c)}
+#padB .pad.down{border-color:#fff}
 </style>
 </head>
 <body>
 <div id="menu" class="screen on">
-  <div class="row"><h1>iHero <span class="hint">Build v0.3</span></h1>
+  <div class="row"><h1>iHero <span class="hint">Build v0.4</span></h1>
     <button id="openSettings">⚙ Settings</button>
   </div>
+  <div class="stripe"></div>
+  <div id="diffs"></div>
   <div id="list"></div>
 </div>
 <div id="settings" class="screen">
   <div class="row"><h1>Settings</h1><button id="closeSettings">Done</button></div>
   <div class="row"><b>Screen</b><div class="row" id="layouts"></div></div>
   <div class="row"><b>Hit mode</b><div class="row" id="modes"></div></div>
-  <div class="row"><b>Difficulty</b><div class="row" id="diffs"></div></div>
   <div class="row" id="ctlRow"><b>Controls</b><button id="ctlA">A</button><button id="ctlB">B</button><button id="ctlC">C</button></div>
   <div class="row"><b>Speed</b><input id="speed" type="range" min="0.7" max="2.2" step="0.1"></div>
   <div class="row"><b>Audio offset</b><input id="offset" type="range" min="-250" max="250" step="5"> <span id="offsetVal"></span></div>
@@ -89,7 +92,7 @@ input[type=range]{accent-color:var(--amber)}
 <div id="game" class="screen">
   <video id="bgVideo" muted playsinline preload="auto"></video>
   <canvas id="stage"></canvas>
-  <div id="padL" class="pads"></div><div id="padR" class="pads"></div>
+  <div id="padL" class="pads"></div><div id="padR" class="pads"></div><div id="padB"></div>
   <button id="pauseBtn">❚❚</button>
 </div>
 <div id="looks" class="screen">
