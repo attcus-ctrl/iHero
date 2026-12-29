@@ -6,6 +6,10 @@ const LAYOUT={easy:[0,1,2],medium:[0,1,2,3],hard:[0,1,2,3,4],expert:[0,1,2,3,4]}
 const AUDIO=/\.(ogg|opus|mp3|wav|m4a)$/i;
 const store={get:(k,d)=>{try{return localStorage.getItem('ih_'+k)??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem('ih_'+k,v)}catch{}}};
 let diff=store.get('diff','easy');
+/* A: every colour on both sides. B: colours split between the two thumbs. */
+const SPLIT={easy:{L:[0,1,2],R:[0,1,2]},medium:{L:[0,1],R:[2,3]},hard:{L:[0,1,2],R:[2,3,4]},expert:{L:[0,1,2],R:[2,3,4]}};
+let controls=store.get('controls','A');
+const padsFor=side=>controls==='B'?SPLIT[diff][side]:LAYOUT[diff];
 
 /* ---------- storage ---------- */
 let dbp;
@@ -193,6 +197,12 @@ async function renderList(){
       row.append(del);
     }
     list.append(row);
+  }
+}
+function renderControls(){
+  for (const k of ['A','B']){
+    const b=$('ctl'+k); b.className=k===controls?'sel':'';
+    b.onclick=()=>{controls=k;store.set('controls',k);renderControls()};
   }
 }
 function renderDiffs(){
@@ -388,7 +398,7 @@ function buildPads(){
   touches.clear();
   for (const side of ['L','R']){
     const el=$('pad'+side); el.textContent='';
-    for (const lane of LAYOUT[diff]){
+    for (const lane of padsFor(side)){
       const p=document.createElement('div'); p.className='pad'; p.dataset.lane=lane; p.style.setProperty('--c',COLORS[lane]);
       el.append(p);
     }
@@ -704,5 +714,5 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 
-renderDiffs(); renderList();
+renderDiffs(); renderControls(); renderList();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});

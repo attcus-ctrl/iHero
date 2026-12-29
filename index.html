@@ -45,7 +45,7 @@ input[type=file]{display:none}select{font:inherit;color:#fff;background:#1c1a4a;
     <label class="btn">Import folder<input id="inFolder" type="file" webkitdirectory multiple></label>
     <label class="btn">Import .zip / .sng<input id="inFiles" type="file" multiple></label>
   </div>
-  <div class="row" id="diffs"></div>
+  <div class="row"><div class="row" id="diffs"></div><div class="row" style="margin-left:auto">Controls <button id="ctlA">A</button><button id="ctlB">B</button></div></div>
   <div class="row hint">
     <label>Speed <input id="speed" type="range" min="0.7" max="2.2" step="0.1"></label>
     <label>Audio offset <input id="offset" type="range" min="-250" max="250" step="5"> <span id="offsetVal"></span></label>
