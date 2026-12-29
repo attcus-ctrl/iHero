@@ -60,8 +60,10 @@ select{background:#0b0b0d;border:2px solid #5c606a}
 input[type=range]{accent-color:#ffd90a}
 #pause,#results,#loading{background:#000e;font-family:var(--head)}
 .big{font:italic 900 46px var(--head);color:#ffd90a;text-shadow:0 0 14px #ff8a0a}
-#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:3px;height:calc(clamp(96px,12.5vh,110px) + max(6px,env(safe-area-inset-bottom)));padding:6px 4px max(6px,env(safe-area-inset-bottom));background:#000}
+#padB{position:absolute;left:0;right:0;bottom:0;display:none;gap:3px;height:calc(clamp(96px,12.5vh,110px) + 8px);padding:6px 4px 8px;background:#000}
 body.portrait #padB{display:flex}
+/* Home Screen app: iOS can lay the page out short of the real screen, leaving a black strip at the bottom. 100vh is the full height */
+@media (display-mode:standalone) and (orientation:portrait){#game{bottom:auto;height:100vh}}
 .empty{padding:24px 8px;text-align:center;color:#888c96}
 body.portrait #pauseBtn{top:calc(max(6px,env(safe-area-inset-top)) + 22px)}
 .group{font:900 20px var(--head);color:#fff;margin:12px 2px 6px;border-bottom:2px solid #fff5}
@@ -69,11 +71,14 @@ body.portrait #pauseBtn{top:calc(max(6px,env(safe-area-inset-top)) + 22px)}
 #mapList{display:flex;flex-direction:column;gap:8px}
 button.map{display:flex;align-items:center;gap:12px;text-align:left;padding:12px}
 .map u{width:22px;height:22px;border-radius:50%}.map span{flex:1}.map em{font-style:normal}
-body.portrait.slant #padB{display:block;height:calc(clamp(210px,30vh,280px) + env(safe-area-inset-bottom));padding:0 0 env(safe-area-inset-bottom);background:none}
+body.portrait.slant #padB{display:block;height:calc(clamp(180px,24vh,225px) + env(safe-area-inset-bottom));padding:0 0 env(safe-area-inset-bottom);background:none}
 body.portrait.slant #padB .pad{position:absolute;inset:0;background:radial-gradient(circle at 100% 100%,#0007 30%,#fff5 55%,#0000 70%,#0006),var(--c)}
 body.portrait.slant #pauseBtn{left:36px;top:max(6px,env(safe-area-inset-top))}
 body.padless #padL,body.padless #padR,body.padless #padB{display:none}
 #safe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#fps{position:absolute;left:50%;top:calc(max(6px,env(safe-area-inset-top)) + 54px);transform:translateX(-50%);z-index:2;font:700 12px ui-monospace,monospace;color:#7f7;background:#000a;padding:2px 6px;border-radius:6px;pointer-events:none;display:none}
+body.noglow .pad.down{filter:none;opacity:1}
+#padL:empty,#padR:empty{display:none}
 .gpfocus{outline:3px solid #19a8ff!important;outline-offset:2px;box-shadow:0 0 16px #19a8ff,inset 0 0 8px #19a8ff66!important}
 #toast{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;padding:7px 14px;border-radius:20px;background:#0b0b0df0;border:1px solid #19a8ff;font-size:13px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
 #toast.on{opacity:1}
@@ -81,7 +86,7 @@ body.padless #padL,body.padless #padR,body.padless #padB{display:none}
 </head>
 <body>
 <div id="menu" class="screen on">
-  <div class="row"><h1>iHero <span class="hint">Build v0.15</span></h1>
+  <div class="row"><h1>iHero <span class="hint">Build v0.17</span></h1>
     <button id="openSettings">⚙ Settings</button>
   </div>
   <div class="stripe"></div>
@@ -96,11 +101,15 @@ body.padless #padL,body.padless #padR,body.padless #padB{display:none}
   <div class="hint" id="padlessHint">No color buttons on screen. Play with a paired controller, in portrait or landscape.</div>
   <div class="row" id="styleRow"><b>Buttons</b><button id="styleA">Layout A</button><button id="styleB">Layout B</button></div>
   <div class="row"><b>Hit mode</b><div class="row" id="modes"></div></div>
-  <div class="row" id="ctlRow"><b>Controls</b><button id="ctlA">A</button><button id="ctlB">B</button><button id="ctlC">C</button></div>
+  <div class="row" id="ctlRow"><b>Controls</b><button id="ctlA">A</button><button id="ctlB">B</button><button id="ctlC">C</button><button id="ctlD">D</button></div>
   <div class="row"><b>Speed</b><input id="speed" type="range" min="0.7" max="2.2" step="0.1"></div>
   <div class="row"><b>Audio offset</b><input id="offset" type="range" min="-250" max="250" step="5"> <span id="offsetVal"></span></div>
   <div class="row"><b>Controller</b><button id="openController">Map PS5 controller</button></div>
   <div class="row"><b>Looks</b><button id="openLooks">Highway &amp; background</button></div>
+  <div class="row"><b>Frame rate</b><button id="fps60">60 fps</button><button id="fps120">120 fps</button></div>
+  <div class="hint" id="fpsHint">iPhone holds web apps to 60 fps unless “Prefer Page Rendering Updates near 60fps” is off (Settings → Apps → Safari → Advanced → Feature Flags). Home Screen apps may stay at 60. Turn on the counter to check.</div>
+  <div class="row"><b>FPS counter</b><button id="fpsShow">Off</button></div>
+  <div class="row"><b>Effects</b><div class="row" id="effects"></div></div>
   <div class="row"><b>Songs</b>
     <label class="btn">Import folder<input id="inFolder" type="file" webkitdirectory multiple></label>
     <label class="btn">Import .zip / .sng<input id="inFiles" type="file" multiple></label>
@@ -111,6 +120,7 @@ body.padless #padL,body.padless #padR,body.padless #padB{display:none}
   <video id="bgVideo" muted playsinline preload="auto"></video>
   <canvas id="stage"></canvas>
   <div id="padL" class="pads"></div><div id="padR" class="pads"></div><div id="padB"></div>
+  <div id="fps"></div>
   <button id="pauseBtn">❚❚</button>
 </div>
 <div id="looks" class="screen">

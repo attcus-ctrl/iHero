@@ -34,7 +34,7 @@ const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0
    middle colours get equal shares; the two end colours, which fill the corners, get a little less. */
 const END_SHARE=0.8;
 function slantCuts(w,h,n){
-  const D=Math.hypot(w,h), T=Math.max(88,Math.min(110,h*0.395));
+  const D=Math.hypot(w,h), T=Math.max(72,Math.min(100,h*0.395));
   const along=([x,y])=>(x*w+y*h)/D, off=([x,y])=>(y*w-x*h)/D; /* distance along and away from the diagonal */
   let band=[[0,0],[w,0],[w,h],[0,h]];
   band=clipHalf(clipHalf(band,p=>off(p)+T/2),p=>T/2-off(p));
@@ -61,7 +61,8 @@ function shapeSlant(){
     p.style.clipPath='polygon('+poly.map(([x,y])=>`${x/r.width*100}% ${(1-y/r.height)*100}%`).join(',')+')';
   });
 }
-const padsFor=side=>controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
+/* D: every colour in one stack on the right */
+const padsFor=side=>controls==='D'?(side==='R'?LAYOUT[diff]:[]):controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
 
 /* ---------- storage ---------- */
 let dbp;
@@ -239,10 +240,32 @@ function renderSort(){
   }
 }
 function renderControls(){
-  for (const k of ['A','B','C']){
+  for (const k of ['A','B','C','D']){
     const b=$('ctl'+k); b.className=k===controls?'sel':'';
     b.onclick=()=>{controls=k;store.set('controls',k);renderControls()};
   }
+}
+/* frame rate: 60 skips the extra frames on a faster screen; 120 draws every frame the phone offers */
+let fpsCap=store.get('fps','120')==='60'?60:120, fpsShow=store.get('fpsShow','0')==='1';
+const FX={press:'Button glow',notes:'Note glow',ring:'Target glow',flame:'Hit flames',burst:'Hit sparks',storm:'Star power lightning',bar:'Power bar lightning'};
+const fx={}; for (const k in FX) fx[k]=store.get('fx_'+k,'1')==='1';
+const glow=(k,n)=>fx[k]?n:0;
+function renderPerf(){
+  for (const n of [60,120]){
+    const b=$('fps'+n); b.className=fpsCap===n?'sel':'';
+    b.onclick=()=>{fpsCap=n;store.set('fps',n);renderPerf()};
+  }
+  const s=$('fpsShow'); s.textContent=fpsShow?'On':'Off'; s.className=fpsShow?'sel':'';
+  s.onclick=()=>{fpsShow=!fpsShow;store.set('fpsShow',fpsShow?'1':'0');renderPerf()};
+  $('fps').style.display=fpsShow?'block':'none';
+  const el=$('effects');
+  if (!el.children.length) for (const k in FX){
+    const b=document.createElement('button'); b.textContent=FX[k];
+    b.onclick=()=>{fx[k]=!fx[k];store.set('fx_'+k,fx[k]?'1':'0');renderPerf()};
+    el.append(b);
+  }
+  Object.keys(FX).forEach((k,i)=>el.children[i].className=fx[k]?'sel':'');
+  document.body.classList.toggle('noglow',!fx.press);
 }
 function renderModes(){
   $('modes').textContent='';
@@ -753,7 +776,7 @@ let W=0,H=0,V={},backdrop,last=0;
 function resize(){
   shapeSlant();
   const dpr=Math.min(devicePixelRatio||1,2);
-  W=innerWidth; H=innerHeight; cv.width=W*dpr; cv.height=H*dpr; c.setTransform(dpr,0,0,dpr,0,0);
+  W=$('game').clientWidth||innerWidth; H=$('game').clientHeight||innerHeight; cv.width=W*dpr; cv.height=H*dpr; c.setTransform(dpr,0,0,dpr,0,0);
   const cs=getComputedStyle($('safe')), safe=k=>parseFloat(cs['padding'+k])||0;
   if (padless && layout==='portrait'){
     /* score and streak on top, the neck fills everything down to the power bar at the very bottom */
@@ -775,9 +798,9 @@ function resize(){
     const k=1; /* gentle slant: the far end is half as wide as the near end */
     V={cx,hitY,half,top,safeTop,stretch,k,barY,horizon:(top-hitY/(1+k))/(1-1/(1+k)),left:0,right:W,n:LAYOUT[diff].length};
   } else {
-    const inner=G?$('padL').getBoundingClientRect().right:W*0.15;
+    const inner=!G?W*0.15:$('padL').children.length?$('padL').getBoundingClientRect().right:Math.max(8,safe('Left'));
     const right=G?$('padR').getBoundingClientRect().left:W*0.85;
-    const cx=W/2, hitY=H*0.86, top=H*0.04;
+    const cx=controls==='D'?(inner+right)/2:W/2, hitY=H*0.86, top=H*0.04;
     const half=Math.min((right-inner)*0.36,H*0.66);
     V={cx,hitY,half,top,horizon:(top-0.25*hitY)/0.75,left:inner,right,n:5};
   }
@@ -819,7 +842,7 @@ function quad(u0,u1,z0,z1){
 }
 function gem(x,y,w,color,star){
   const h=w*0.34;
-  c.shadowColor=color; c.shadowBlur=14;
+  c.shadowColor=color; c.shadowBlur=glow('notes',14);
   c.fillStyle=color; c.beginPath(); c.roundRect(x-w/2,y-h/2,w,h,h*.4); c.fill();
   c.shadowBlur=0; c.strokeStyle='#fff'; c.lineWidth=Math.max(1,h*.14);
   c.beginPath(); c.roundRect(x-w*.38,y-h*.28,w*.76,h*.5,h*.22); c.stroke();
@@ -840,7 +863,7 @@ function drawHighway(img,t,look){
 /* round note, same footprint as the target ring */
 function disc(x,y,rx,color,star){
   const ry=rx*0.5, oval=(dy,a,b,fill)=>{ c.fillStyle=fill; c.beginPath(); c.ellipse(x,y+dy,a,b,0,0,7); c.fill(); };
-  c.shadowColor=color; c.shadowBlur=14; oval(ry*0.22,rx*1.08,ry*1.08,'#e8e8f4'); c.shadowBlur=0; /* rim */
+  c.shadowColor=color; c.shadowBlur=glow('notes',14); oval(ry*0.22,rx*1.08,ry*1.08,'#e8e8f4'); c.shadowBlur=0; /* rim */
   oval(0,rx*0.95,ry*0.95,color);
   oval(-ry*0.12,rx*0.6,ry*0.6,'#101018');
   oval(-ry*0.3,rx*0.42,ry*0.42,'#fff'); /* raised cap */
@@ -936,7 +959,7 @@ function drawTopHud(){
 /* fill the current path like the iHero title: white with a blue glow */
 function logoGlow(full){
   c.save(); c.shadowColor='#19a8ff'; c.fillStyle='#f4fbff';
-  c.shadowBlur=full?28:14; c.fill(); c.shadowBlur=full?14:8; c.fill(); /* twice for a richer halo */
+  c.shadowBlur=glow('bar',full?28:14); c.fill(); c.shadowBlur=glow('bar',full?14:8); c.fill(); /* twice for a richer halo */
   c.restore();
 }
 function drawPowerBar(tall){
@@ -947,7 +970,7 @@ function drawPowerBar(tall){
   if (G.meter>0){ quad(u0+0.01,u1-0.01,z0,z0+len*G.meter); logoGlow(full); }
   for (const q of [0.25,0.5,0.75]){ const z=z0+len*q; c.beginPath(); c.moveTo(xAt(u0,z),yAt(z)); c.lineTo(xAt(u1,z),yAt(z)); c.stroke(); }
   V.bar={x0:xAt(u0,z1),x1:xAt(u1,z0),y0:yAt(z1),y1:yAt(z0)};
-  if (!full) return;
+  if (!full || !fx.bar) return;
   /* lightning while full: flickering bolts up both sides and sparks jumping off */
   const mid=(u0+u1)/2;
   c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=18;
@@ -964,8 +987,9 @@ function drawPowerBar(tall){
 function drawCornerHud(){
   const r=$('padB').getBoundingClientRect(), y0=r.top;
   c.fillStyle='#000'; c.fillRect(0,y0,W,r.height); /* hide the neck behind the buttons */
-  scorePlate(8,y0+6,150,66);
-  streakPlate(W-150,r.bottom-78,138,66);
+  const pw=Math.min(144,W*0.36);
+  streakPlate(8,y0+6,pw,66);
+  scorePlate(W-pw-8,r.bottom-76,pw,66);
 }
 
 /* portrait: fills left to right across the screen, under the highway */
@@ -976,7 +1000,7 @@ function drawFlatPowerBar(){
   c.beginPath(); c.roundRect(x,y,w,h,9); c.strokeStyle='#dde'; c.lineWidth=2; c.stroke();
   for (const q of [0.25,0.5,0.75]){ c.beginPath(); c.moveTo(x+w*q,y); c.lineTo(x+w*q,y+h); c.stroke(); }
   V.bar={x0:x,x1:x+w,y0:y,y1:padless?H:y+h-12}; /* short reach downwards so thumbs on the buttons don't set it off */
-  if (!full) return;
+  if (!full || !fx.bar) return;
   c.save(); c.lineCap='round'; c.lineJoin='round'; c.shadowColor='#3df'; c.shadowBlur=18;
   for (const yy of [y,y+h]) bolt(x,yy,x+w,yy,12,1.4);
   for (let i=0;i<5;i++){
@@ -986,9 +1010,18 @@ function drawFlatPowerBar(){
   c.restore();
 }
 
+let frames=0, counted=0;
+function countFrame(ts){
+  frames++;
+  if (ts-counted<500) return;
+  if (ts-counted<1000) $('fps').textContent=Math.round(frames*1000/(ts-counted))+' fps';
+  frames=0; counted=ts;
+}
 function frame(ts){
   if (!G||G.paused) return;
+  if (fpsCap===60 && ts-last<14){ requestAnimationFrame(frame); return; }
   const dt=Math.min(0.05,(ts-last)/1000||0.016); last=ts;
+  countFrame(ts);
   const t=now(), look=1.6/Number($('speed').value)*(V.stretch||1), active=LAYOUT[diff].length;
   slideRepeats(t);
   for (let i=G.head;i<G.notes.length;i++){
@@ -1029,12 +1062,12 @@ function frame(ts){
     const x=laneX(l,0), rx=noteR(), on=l<active;
     G.flash[l]=Math.max(0,G.flash[l]-dt*5);
     c.globalAlpha=on?1:0.3;
-    if (G.flash[l]>0){
+    if (G.flash[l]>0 && fx.flame){
       const f=c.createLinearGradient(x,V.hitY-rx*2.2,x,V.hitY);
       f.addColorStop(0,'#0000'); f.addColorStop(1,COLORS[l]);
       c.fillStyle=f; c.beginPath(); c.moveTo(x-rx,V.hitY); c.quadraticCurveTo(x,V.hitY-rx*4*G.flash[l],x+rx,V.hitY); c.fill();
     }
-    c.strokeStyle=COLORS[l]; c.lineWidth=6; c.shadowColor=COLORS[l]; c.shadowBlur=on?12:0;
+    c.strokeStyle=COLORS[l]; c.lineWidth=6; c.shadowColor=COLORS[l]; c.shadowBlur=on?glow('ring',12):0;
     c.beginPath(); c.ellipse(x,V.hitY,rx,rx*0.42,0,0,7); c.stroke();
     if (G.held[l]){ c.fillStyle=COLORS[l]; c.fill(); }
     c.shadowBlur=0; c.globalAlpha=1;
@@ -1062,8 +1095,8 @@ function frame(ts){
       else disc(laneX(l,z),y,noteR()*s,G.spOn?'#4ff':COLORS[l],star);
     }
   }
-  drawHits(dt);
-  if (G.spOn) drawLightning(dt);
+  if (fx.burst) drawHits(dt); else G.fx=[];
+  if (G.spOn && fx.storm) drawLightning(dt);
   /* HUD */
   const tall=layout==='portrait';
   if (slanted()) drawCornerHud();
@@ -1083,5 +1116,5 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 
-renderLayout(); renderStyle(); renderModes(); renderDiffs(); renderControls(); renderSort(); renderList();
+renderLayout(); renderStyle(); renderModes(); renderDiffs(); renderControls(); renderPerf(); renderSort(); renderList();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
