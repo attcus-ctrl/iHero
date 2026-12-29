@@ -19,9 +19,9 @@ Your songs are NOT uploaded; they stay on the phone.
 - Import large libraries in small batches.
 
 ## Playing
-Choose Screen, Hit mode and Controls (landscape) in Settings.
-C: Easy G R Y on both sides; Medium G Y | R B; Hard/Expert G Y O | R B O.
-A: the same colours on both sides. B: Easy G R Y on both sides; Medium G R | Y B; Hard/Expert G R Y | Y B O. Tap as a note reaches the ring.
+Choose Screen, Hit mode and Controls in Settings. Tap a layout to see pictures of all of them. Set Speed on the song screen or the pause menu.
+Landscape: Layout C: Easy G R Y on both sides; Medium G Y | R B; Hard/Expert G Y O | R B O.
+Layout A: the same colours on both sides. Layout D: every colour on the right. Layout B: Easy G R Y on both sides; Medium G R | Y B; Hard/Expert G R Y | Y B O. Tap as a note reaches the ring.
 Chords: use both thumbs, or put one thumb on the line between two buttons to press both. Long notes: hold. Star power: hit every note in star phrases to fill the bar on the highway. When full, tap the round star button.
 If notes feel early or late, adjust "Audio offset" (higher value = notes judged and shown later).
 

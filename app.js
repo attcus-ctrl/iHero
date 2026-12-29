@@ -62,7 +62,7 @@ function shapeSlant(){
   });
 }
 /* D: every colour in one stack on the right */
-const padsFor=side=>controls==='D'?(side==='R'?LAYOUT[diff]:[]):controls==='B'?SPLIT[diff][side]:controls==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
+const padsFor=(side,k=controls)=>k==='D'?(side==='R'?LAYOUT[diff]:[]):k==='B'?SPLIT[diff][side]:k==='C'?SPLIT.C[diff][side]:LAYOUT[diff];
 
 /* ---------- storage ---------- */
 let dbp;
@@ -188,7 +188,7 @@ $('delHighway').onclick=()=>deleteAsset('highway'); $('delBg').onclick=()=>delet
 $('songFirst').onchange=e=>store.set('songFirst',e.target.checked?'1':'0');
 $('openLooks').onclick=()=>{renderLooks();show('looks')};
 $('closeLooks').onclick=()=>show('settings');
-$('openSettings').onclick=()=>show('settings');
+$('openSettings').onclick=()=>{previewDiff=null;$('preview').hidden=true;show('settings')};
 $('closeSettings').onclick=()=>show('menu');
 async function getAsset(key){
   const id=store.get(key,'');
@@ -242,19 +242,14 @@ function renderSort(){
 function renderControls(){
   for (const k of ['A','B','C','D']){
     const b=$('ctl'+k); b.className=k===controls?'sel':'';
-    b.onclick=()=>{controls=k;store.set('controls',k);renderControls()};
+    b.onclick=()=>{controls=k;store.set('controls',k);renderControls();showPreview()};
   }
 }
-/* frame rate: 60 skips the extra frames on a faster screen; 120 draws every frame the phone offers */
-let fpsCap=store.get('fps','120')==='60'?60:120, fpsShow=store.get('fpsShow','0')==='1';
+let fpsShow=store.get('fpsShow','0')==='1';
 const FX={press:'Button glow',notes:'Note glow',ring:'Target glow',flame:'Hit flames',burst:'Hit sparks',storm:'Star power lightning',bar:'Power bar lightning'};
 const fx={}; for (const k in FX) fx[k]=store.get('fx_'+k,'1')==='1';
 const glow=(k,n)=>fx[k]?n:0;
 function renderPerf(){
-  for (const n of [60,120]){
-    const b=$('fps'+n); b.className=fpsCap===n?'sel':'';
-    b.onclick=()=>{fpsCap=n;store.set('fps',n);renderPerf()};
-  }
   const s=$('fpsShow'); s.textContent=fpsShow?'On':'Off'; s.className=fpsShow?'sel':'';
   s.onclick=()=>{fpsShow=!fpsShow;store.set('fpsShow',fpsShow?'1':'0');renderPerf()};
   $('fps').style.display=fpsShow?'block':'none';
@@ -289,6 +284,7 @@ function renderLayout(){
   renderPadless();
 }
 function renderPadless(){
+  $('preview').hidden=true;
   for (const [id,v] of [['padlessOff',false],['padlessOn',true]]){
     $(id).className=v===padless?'sel':'';
     $(id).onclick=()=>{padless=v;store.set('padless',v?'1':'0');renderPadless()};
@@ -302,7 +298,7 @@ function renderPadless(){
 function renderStyle(){
   for (const k of ['A','B']){
     const b=$('style'+k); b.className=k===pstyle?'sel':'';
-    b.onclick=()=>{pstyle=k;store.set('pstyle',k);renderStyle()};
+    b.onclick=()=>{pstyle=k;store.set('pstyle',k);renderStyle();showPreview()};
   }
   document.body.classList.toggle('slant',pstyle==='B'&&!padless);
 }
@@ -319,7 +315,63 @@ function renderDiffs(){
     $('diffs').append(b);
   }
 }
-$('speed').value=store.get('speed','1.2'); $('speed').oninput=e=>store.set('speed',e.target.value);
+const SPEED_DEFAULT=1.2;
+let speed;
+function setSpeed(v){
+  speed=Number(v)||SPEED_DEFAULT; store.set('speed',speed);
+  for (const el of document.querySelectorAll('.speed')) el.value=speed;
+  for (const el of document.querySelectorAll('.speedVal')) el.textContent=speed.toFixed(1)+'×';
+}
+for (const el of document.querySelectorAll('.speed')) el.oninput=()=>setSpeed(el.value);
+for (const el of document.querySelectorAll('.speedReset')) el.onclick=()=>setSpeed(SPEED_DEFAULT);
+setSpeed(store.get('speed',SPEED_DEFAULT));
+
+/* ---------- layout pictures, drawn from the same numbers as the real buttons ---------- */
+const poly=(pts,fill)=>`<polygon points="${pts.map(p=>p.join(',')).join(' ')}" fill="${fill}" stroke="#000" stroke-width="2"/>`;
+const box=(x,y,w,h,fill)=>poly([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],fill);
+function layoutSvg(k){
+  const lanes=LAYOUT[diff], n=lanes.length, tall=layout==='portrait';
+  const W=tall?390:844, H=tall?844:390;
+  let s=box(0,0,W,H,'#000');
+  if (!tall){
+    s+=poly([[352,16],[492,16],[650,390],[194,390]],'#24242c');
+    for (const [side,x] of [['L',8],['R',705]]){
+      const list=padsFor(side,k), h=374/list.length;
+      list.forEach((l,i)=>s+=box(x,8+i*h,131,h-3,COLORS[l]));
+    }
+  } else if (k==='A'){
+    s+=poly([[98,80],[292,80],[385,720],[5,720]],'#24242c');
+    const w=382/n;
+    lanes.forEach((l,i)=>s+=box(4+i*w,736,w-3,100,COLORS[l]));
+  } else {
+    const h=203, cut=slantCuts(W,h,n), flip=([x,y])=>[x,H-y];
+    s+=poly([[98,0],[292,0],[385,610],[5,610]],'#24242c');
+    lanes.forEach((l,i)=>{
+      const p=clipHalf(clipHalf(cut.band,q=>cut.along(q)-cut.cuts[i]),q=>cut.cuts[i+1]-cut.along(q));
+      s+=poly(p.map(flip),COLORS[l]);
+    });
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${s}</svg>`;
+}
+let previewDiff=null; /* only changes the pictures, not the game */
+function showPreview(){
+  const chosen=diff; diff=previewDiff||chosen;
+  const chips=$('previewDiffs'); chips.textContent='';
+  for (const d of DIFFS){
+    const b=document.createElement('button'); b.textContent=d[0].toUpperCase()+d.slice(1); b.className=d===diff?'sel':'';
+    b.onclick=()=>{previewDiff=d;showPreview()}; chips.append(b);
+  }
+  const tall=layout==='portrait', grid=$('previewGrid'); grid.textContent='';
+  for (const k of tall?['A','B']:['A','B','C','D']){
+    const b=document.createElement('button'); b.innerHTML=layoutSvg(k)+'Layout '+k;
+    b.className=k===(tall?pstyle:controls)?'sel':'';
+    b.onclick=()=>$((tall?'style':'ctl')+k).click();
+    grid.append(b);
+  }
+  $('previewNote').textContent=!tall&&diff==='easy'?'On Easy, layouts A, B and C are the same. Pick a harder level to compare.':'';
+  diff=chosen;
+  $('preview').hidden=false;
+}
 $('offset').value=store.get('offset','0');
 $('offsetVal').textContent=$('offset').value+' ms';
 $('offset').oninput=e=>{store.set('offset',e.target.value);$('offsetVal').textContent=e.target.value+' ms'};
@@ -1023,10 +1075,9 @@ function countFrame(ts){
 }
 function frame(ts){
   if (!G||G.paused) return;
-  if (fpsCap===60 && ts-last<14){ requestAnimationFrame(frame); return; }
   const dt=Math.min(0.05,(ts-last)/1000||0.016); last=ts;
   countFrame(ts);
-  const t=now(), look=1.6/Number($('speed').value)*(V.stretch||1), active=LAYOUT[diff].length;
+  const t=now(), look=1.6/speed*(V.stretch||1), active=LAYOUT[diff].length;
   slideRepeats(t);
   for (let i=G.head;i<G.notes.length;i++){
     const n=G.notes[i];
